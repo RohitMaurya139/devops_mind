@@ -1,0 +1,38 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: devopsmind-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-devopsmind}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-devopsmind_local_only}
+      POSTGRES_DB: ${POSTGRES_DB:-devopsmind}
+    ports:
+      # Local-only binding to avoid exposing DB on external network interfaces
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - devopsmind_pgdata:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/01-init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-devopsmind} -d ${POSTGRES_DB:-devopsmind}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: devopsmind-redis
+    restart: unless-stopped
+    profiles: ["with-redis"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  devopsmind_pgdata:
