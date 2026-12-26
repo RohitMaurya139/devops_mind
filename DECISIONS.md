@@ -83,10 +83,10 @@
 
 ## ADR-010: Documentation-as-Persistent-Memory
 - **Date:** 2026-12-26
-- **Status:** Accepted (per `PROJECT_CONTEXT.md`)
-- **Decision:** Maintain `PROJECT_CONTEXT.md`, `IMPLEMENTATION_PLAN.md`, `DECISIONS.md`, and `CHANGELOG.md` as persistent project memory updated after every substantial task.
-- **Rationale:** Seamless continuity across coding sessions without relying on chat history.
-- **Consequences:** Every major task includes a doc update as part of its definition of done.
+- **Status:** Accepted (updated 2026-12-26 to 7-file system)
+- **Decision:** Maintain a 7-file permanent memory system in the repository root, suitable for both Antigravity and OpenCode (aligned with `prompt.md`): `AGENTS.md`, `PROJECT_CONTEXT.md`, `IMPLEMENTATION_PLAN.md`, `CURRENT_STATUS.md`, `TODO.md`, `DECISIONS.md`, and `DEVELOPMENT_LOG.md` (plus `CHANGELOG.md` and `README.md`). Update them at the end of every substantial development session using only verified facts.
+- **Rationale:** Seamless continuity across chats, laptops, and AI coding tools without relying on chat history.
+- **Consequences:** Every major task and session close includes a verification pass and documentation update.
 
 ## ADR-011: Centralized Multi-LLM Architecture (Gemini, Groq, NVIDIA NIM)
 - **Date:** 2026-12-26
@@ -108,3 +108,34 @@
 - **Decision:** Expose `/model-playground` and `model_evaluator.py` for side-by-side multi-provider testing on prompts and fixed DevOps incidents. Protect playground routes with input validation and rate limiting. Display unavailable metrics (e.g., missing token counts) honestly as `N/A` / unavailable, and never declare a model permanently superior from a single test run.
 - **Rationale:** Free-tier providers vary in token reporting, latency, and model availability; portfolio credibility depends on honest, reproducible evaluation.
 - **Consequences:** UI and API schemas use nullable metric fields and explicit error/status indicators.
+
+## ADR-013: Docker Postgres Port `5433` Coexistence on Windows
+- **Date:** 2026-12-26
+- **Status:** Accepted
+- **Decision:** Keep the developer's local Windows service `postgresql-x64-18` untouched on port `5432`, and run DevOpsMind's `pgvector/pgvector:pg16` container on `127.0.0.1:5433->5432/tcp` via `POSTGRES_PORT=5433` and matching `DATABASE_URL` in `.env` (documented in `.env.example`).
+- **Rationale:** Stopping or reconfiguring a host database service risks breaking other local projects. Parameterizing `POSTGRES_PORT` solves the collision cleanly.
+- **Consequences:** Local `.env` on this machine must use port `5433`; default in `.env.example` stays `5432` for clean hosts.
+
+## ADR-014: Zero-Dependency Stdlib Auth (`scrypt` + Strict HS256 JWT) & Gated Local-Dev Mode
+- **Date:** 2026-12-26
+- **Status:** Accepted
+- **Decision:** Implement password hashing with Python 3.12 stdlib `hashlib.scrypt` + constant-time `hmac.compare_digest` and strict RFC 7519 HS256 JWT tokens (`alg`, `typ`, `iss`, `exp`, UUID `sub`) in `backend/app/core/security.py`, without adding `passlib`/`bcrypt`/`pyjwt`. Restrict `/api/v1/auth/local-dev` strictly to `app_env in {"development", "test"}` with `password_hash=None` so it cannot be accessed via password login or enabled accidentally in production.
+- **Rationale:** Eliminates Windows C-wheel issues and `passlib`/`bcrypt` Python 3.12 incompatibilities while maintaining memory-hard hashing and strict JWT validation.
+- **Consequences:** Zero extra auth dependencies; all protected endpoints enforce real Bearer tokens via `get_current_user`.
+
+## ADR-015: Portable `pgvector` Mapping (`<=>` Operator) & Read-Only Index Guard
+- **Date:** 2026-12-26
+- **Status:** Accepted
+- **Decision:** Define `DocumentChunk.embedding` as `JSON().with_variant(Vector(768), "postgresql")` (avoiding duplicate-dialect errors from reusing `JSONType`), query cosine distance on PostgreSQL via explicit `op("<=>")(literal(vec, type_=Vector(n)))` hitting the `HNSW vector_cosine_ops` index, and check active `embedding_index_metadata` read-only **before** calling embedding APIs (persisting new index metadata only after vectors succeed).
+- **Rationale:** Keeps fast offline SQLite unit tests working while using native `pgvector` HNSW indexes on Postgres, fails fast with `409 Conflict` on mismatch (saving free-tier quota), and prevents phantom `index_version=1` rows when no embedding API key is configured.
+- **Consequences:** Clean FTS-only fallback when embeddings are unconfigured; zero silent mixing of incompatible vectors.
+
+## ADR-016: Server-Injected `ToolContext`, Env-Var Secret Refs & Honest Graph Fallback
+- **Date:** 2026-12-26
+- **Status:** Accepted
+- **Decision:**
+  - Inject authorization scope (`user_id`, `project_id`, `incident_id`, `db`) exclusively via server-side `ToolContext` — never as LLM-supplied tool arguments.
+  - Store GitHub integration credentials only as uppercase env-var references (`env:<VAR_NAME>`); reject raw token strings on `/api/v1/integrations/github/connect`.
+  - Allow the LangGraph workflow to fall back explicitly to `llm_mode="deterministic_fallback"` when all LLMs are unconfigured/exhausted, and force `confidence_label="inconclusive"` whenever no log or RAG evidence exists.
+- **Rationale:** Blocks LLM tenant spoofing, prevents plaintext secrets from entering Postgres ordinary metadata columns, and honors the non-negotiable honesty invariant (never fabricate LLM runs or root-cause certainty).
+- **Consequences:** Safe end-to-end investigations even without active API keys, with transparent mode/confidence reporting in UI and reports.

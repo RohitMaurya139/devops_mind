@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
 from app.core.config import Settings, get_settings
+from app.db.session import check_database_connection
 
 router = APIRouter(tags=["health"])
 
@@ -50,10 +51,14 @@ def get_health(settings: Annotated[Settings, Depends(get_settings)]) -> HealthRe
         for name, is_set in configured_map.items()
     }
 
+    database_status = check_database_connection()
+
     notes: list[str] = [
         "No Ollama/local LLM required — configured for multi-LLM free-tier APIs.",
         "LLM provider connectivity is not probed by /health; run live provider check in Phase 3+.",
     ]
+    if database_status != "connected":
+        notes.append("PostgreSQL database is unreachable. Start infra/docker-compose.yml.")
     if not any(configured_map.values()):
         notes.append("No LLM API keys configured yet. Add keys to .env to enable live inference.")
 
@@ -63,7 +68,7 @@ def get_health(settings: Annotated[Settings, Depends(get_settings)]) -> HealthRe
         version=settings.app_version,
         environment=settings.app_env,
         timestamp=datetime.now(UTC).isoformat(),
-        database_status="not_checked",
+        database_status=database_status,
         default_llm_provider=settings.default_llm_provider,
         llm_providers=providers,
         embeddings=EmbeddingConfigSummary(

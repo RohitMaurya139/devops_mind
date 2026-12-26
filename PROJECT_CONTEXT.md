@@ -108,7 +108,7 @@ once.
 3.  User can paste logs or upload a supported text log.
 4.  Deterministic parsers extract timestamps, severity, common error
     patterns, and stack traces where possible.
-5.  Local LLM can summarize and classify the incident.
+5.  Configured free-tier LLM (Gemini, Groq, or NVIDIA NIM via `backend/app/llm/`) can summarize and classify the incident.
 6.  RAG indexes sample runbooks and past incident documents.
 7.  A LangGraph workflow invokes log analysis and RAG tools.
 8.  A root-cause synthesis step produces evidence-linked findings and
@@ -402,7 +402,7 @@ demo.
 5.  Split into chunks with overlap, using document-aware separators.
 6.  Attach metadata: document ID, filename, source type, service,
     environment, incident ID, section, timestamp, and tenant/user scope.
-7.  Generate embeddings locally.
+7.  Generate embeddings via `backend/app/embeddings/` (free-tier hosted default, e.g., Gemini `output_dimensionality=768` or NVIDIA NIM; optional local model behind config).
 8.  Store chunks and vectors in pgvector.
 9.  Support re-indexing and deletion.
 
@@ -588,7 +588,7 @@ and accessible controls.
 
 -   Never display fabricated live metrics as real. Label mock/simulated
     data.
--   Explain whether the system is in Local AI mode or Demo mode.
+-   Explain whether the system is in Live Multi-LLM API mode, Mock/Offline mode, or Demo mode.
 -   Show progress and errors without exposing secrets.
 -   Provide clear onboarding and sample incident button.
 -   Use accessible forms, validation, keyboard navigation, responsive

@@ -1,6 +1,6 @@
 # DevOpsMind — Implementation Plan
 
-> **Last updated:** 2026-12-26 (Session 1)
+> **Last updated:** 2026-12-26 13:41 IST (Session 2 — End-of-Session Handover)
 > **Live verified status:** [`CURRENT_STATUS.md`](./CURRENT_STATUS.md)
 > **Prioritized backlog:** [`TODO.md`](./TODO.md)
 > **Source of truth:** [`PROJECT_CONTEXT.md`](./PROJECT_CONTEXT.md)
@@ -25,11 +25,11 @@
 | Phase | Name | Milestone | Status |
 |---|---|---|---|
 | **Phase 1** | Docs, Setup, Architecture & Permanent Memory | Foundation | **Completed** |
-| **Phase 2** | Frontend & Backend Foundation | MVP Core | Not Started |
-| **Phase 3** | Centralized Multi-LLM Provider Manager | MVP AI Layer | Not Started |
-| **Phase 4** | Separate Embedding Layer & Advanced RAG | MVP Knowledge | Not Started |
-| **Phase 5** | Safe LangChain Tools & Tool Calling | MVP / V1 Tools | Not Started |
-| **Phase 6** | LangGraph Multi-Agent Workflow | MVP / V1 Orchestration | Not Started |
+| **Phase 2** | Frontend & Backend Foundation | MVP Core | **Completed** |
+| **Phase 3** | Centralized Multi-LLM Provider Manager | MVP AI Layer | **Completed** |
+| **Phase 4** | Separate Embedding Layer & Advanced RAG | MVP Knowledge | **Completed** |
+| **Phase 5** | Safe LangChain Tools & Tool Calling | MVP / V1 Tools | **Completed** |
+| **Phase 6** | LangGraph Multi-Agent Workflow | MVP / V1 Orchestration | **Completed** |
 | **Phase 7** | Human Approval, Memory & Checkpointing | V1 Safety & State | Not Started |
 | **Phase 8** | Model Playground, Provider Settings, Observability & Eval | V1 Comparison & QA | Not Started |
 | **Phase 9** | End-to-End Testing, Docker & Deployment | V1 Portfolio Release | Not Started |
@@ -53,55 +53,55 @@
 
 ---
 
-### Phase 2 — Frontend & Backend Foundation *(MVP Core)*
+### Phase 2 — Frontend & Backend Foundation *(MVP Core — Completed)*
 
 | Task ID | Task Name | Description | Dependencies | Priority | Expected Outcome | Acceptance Criteria | Testing Requirements | Status |
 |---|---|---|---|---|---|---|---|---|
-| **P2.1** | DB Session, ORM Models & Alembic | SQLAlchemy 2.x session/base, all core + Multi-LLM config/trace/eval + `embedding_index_metadata` tables, initial migration | P1.3, P1.4 (Docker Desktop running) | P0 | Migrated Postgres schema | `alembic upgrade head` succeeds cleanly on `pgvector:pg16` | Migration smoke + model metadata tests | **Not Started** |
-| **P2.2** | Auth & Local-Dev Account Mode | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, password hashing, JWT/session | P2.1 | P1 | Scoped user authentication | Unauthenticated requests rejected; password hashed | Auth API & scoping integration tests | **Not Started** |
-| **P2.3** | Project & Incident CRUD | Create/list/read/update projects & incidents with user/project scoping | P2.2 | P1 | Persistent incident management | Cross-user access denied; input validated | API CRUD & authorization tests | **Not Started** |
-| **P2.4** | Safe Log Upload Endpoint | `POST /incidents/{id}/logs` validating extension, MIME, size, content, and redacting secrets | P2.3 | P1 | Safe log ingestion | Rejects invalid/oversized files; secrets stripped | Upload validation + redaction tests | **Not Started** |
-| **P2.5** | Deterministic Log Parser | Parse timestamps, severity, error signatures, counts, stack traces from raw logs | P2.4 | P1 | Structured log facts before LLM | Extracts errors from `sample_data/logs/*` accurately | Unit tests on MongoDB & Postgres logs | **Not Started** |
-| **P2.6** | Seed Script | Populate sample project, incidents, logs, runbook, diff, INC-2026-014 | P2.3, P2.5 | P1 | One-command demo data | Idempotent re-runnable seed script | Run twice & verify no duplicates | **Not Started** |
-| **P2.7** | Core Frontend Pages | Build `/login`, `/register`, `/dashboard`, `/incidents`, `/incidents/new`, `/incidents/[id]` | P2.3, P2.4, P1.5 | P1 | Working end-to-end MVP UI | Loading/empty/error states; form validation; no fake live metrics | `typecheck`, `lint`, `build`, UI smoke | **Not Started** |
+| **P2.1** | DB Session, ORM Models & Alembic | SQLAlchemy 2.x session/base, all core + Multi-LLM config/trace/eval + `embedding_index_metadata` tables, initial migration | P1.3, P1.4 (Docker Desktop running) | P0 | Migrated Postgres schema | `alembic upgrade head` succeeds cleanly on `pgvector:pg16` | Migration smoke + model metadata tests | **Completed** |
+| **P2.2** | Auth & Local-Dev Account Mode | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, password hashing, JWT/session | P2.1 | P1 | Scoped user authentication | Unauthenticated requests rejected; password hashed | Auth API & scoping integration tests | **Completed** |
+| **P2.3** | Project & Incident CRUD | Create/list/read/update projects & incidents with user/project scoping | P2.2 | P1 | Persistent incident management | Cross-user access denied; input validated | API CRUD & authorization tests | **Completed** |
+| **P2.4** | Safe Log Upload Endpoint | `POST /incidents/{id}/logs` validating extension, MIME, size, content, and redacting secrets | P2.3 | P1 | Safe log ingestion | Rejects invalid/oversized files; secrets stripped | Upload validation + redaction tests | **Completed** |
+| **P2.5** | Deterministic Log Parser | Parse timestamps, severity, error signatures, counts, stack traces from raw logs | P2.4 | P1 | Structured log facts before LLM | Extracts errors from `sample_data/logs/*` accurately | Unit tests on MongoDB & Postgres logs | **Completed** |
+| **P2.6** | Seed Script | Populate sample project, incidents, logs, runbook, diff, INC-2026-014 | P2.3, P2.5 | P1 | One-command demo data | Idempotent re-runnable seed script | Run twice & verify no duplicates | **Completed** |
+| **P2.7** | Core Frontend Pages | Build `/login`, `/register`, `/dashboard`, `/incidents`, `/incidents/new`, `/incidents/[id]` | P2.3, P2.4, P1.5 | P1 | Working end-to-end MVP UI | Loading/empty/error states; form validation; no fake live metrics | `typecheck`, `lint`, `build`, UI smoke | **Completed** |
 
 ---
 
-### Phase 3 — Centralized Multi-LLM Provider Manager *(MVP AI Layer)*
+### Phase 3 — Centralized Multi-LLM Provider Manager *(MVP AI Layer — Completed)*
 
 | Task ID | Task Name | Description | Dependencies | Priority | Expected Outcome | Acceptance Criteria | Testing Requirements | Status |
 |---|---|---|---|---|---|---|---|---|
-| **P3.1** | Add LangChain Provider Deps | Install `langchain-core` 1.x, `langchain-google-genai>=4.0.0`, `langchain-groq>=1.2.0`, `langchain-nvidia-ai-endpoints>=1.0.0` via `uv` | P1.4 | P1 | Clean locked v1 dependencies | Zero version conflicts in `uv.lock` | `uv sync` + import check | **Not Started** |
-| **P3.2** | Build `backend/app/llm/` Core | Implement `exceptions.py`, `model_registry.py`, `model_config.py`, `llm_factory.py` (`max_retries=0`), `fallback_handler.py`, `provider_health.py`, `provider_manager.py` | P3.1, P2.1 | P1 | Unified multi-LLM manager | Capability-checked fallback; no double retries; no silent paid switch; mock provider for CI | Mocked unit tests for init, errors, rate limits, fallback, tool calling, structured output | **Not Started** |
-| **P3.3** | LLM Management API | `/api/v1/llm/` endpoints: providers/models list, live connectivity probe, per-agent assignment update, fallback config | P3.2, P2.2 | P1 | Backend-managed LLM config | Never returns raw API keys; never fakes health without probe | API integration tests (mocked probes) | **Not Started** |
+| **P3.1** | Add LangChain Provider Deps | Install `langchain-core` 1.x, `langchain-google-genai>=4.0.0`, `langchain-groq>=1.2.0`, `langchain-nvidia-ai-endpoints>=1.0.0` via `uv` | P1.4 | P1 | Clean locked v1 dependencies | Zero version conflicts in `uv.lock` | `uv sync` + import check | **Completed** |
+| **P3.2** | Build `backend/app/llm/` Core | Implement `exceptions.py`, `model_registry.py`, `model_config.py`, `llm_factory.py` (`max_retries=0`), `fallback_handler.py`, `provider_health.py`, `provider_manager.py` | P3.1, P2.1 | P1 | Unified multi-LLM manager | Capability-checked fallback; no double retries; no silent paid switch; mock provider for CI | Mocked unit tests for init, errors, rate limits, fallback, tool calling, structured output | **Completed** |
+| **P3.3** | LLM Management API | `/api/v1/llm/` endpoints: providers/models list, live connectivity probe, per-agent assignment update, fallback config | P3.2, P2.2 | P1 | Backend-managed LLM config | Never returns raw API keys; never fakes health without probe | API integration tests (mocked probes) | **Completed** |
 
 ---
 
-### Phase 4 — Separate Embedding Layer & Advanced RAG *(MVP Knowledge)*
+### Phase 4 — Separate Embedding Layer & Advanced RAG *(MVP Knowledge — Completed)*
 
 | Task ID | Task Name | Description | Dependencies | Priority | Expected Outcome | Acceptance Criteria | Testing Requirements | Status |
 |---|---|---|---|---|---|---|---|---|
-| **P4.1** | Embedding Abstraction & Guard | `backend/app/embeddings/` supporting `GoogleGenerativeAIEmbeddings` (`output_dimensionality=768`), `NVIDIAEmbeddings`, optional local extra + `embedding_index_metadata` | P3.1, P2.1 | P1 | Dimension-safe embedding layer | Refuses silent dimension mismatch; exposes re-index workflow | Mocked unit tests for dimension guard & re-index state | **Not Started** |
-| **P4.2** | Document Ingestion & Chunking | Validate `.md`, `.txt`, `.log`, `.pdf`; doc-aware chunking preserving stack traces; metadata tagging; delete/re-index | P4.1 | P1 | Searchable pgvector knowledge base | Cross-project isolation; re-index works cleanly | Ingestion & chunking unit/integration tests | **Not Started** |
-| **P4.3** | Hybrid Retrieval, Citations & UI | Combine pgvector cosine + Postgres FTS + metadata filter + prompt-injection boundary + `/knowledge-base` UI | P4.2, P2.7 | P1 | Cited grounded RAG retrieval | Returns source/chunk IDs & excerpts; says when none found | `Recall@k` eval dataset + API tests | **Not Started** |
+| **P4.1** | Embedding Abstraction & Guard | `backend/app/embeddings/` supporting `GoogleGenerativeAIEmbeddings` (`output_dimensionality=768`), `NVIDIAEmbeddings`, optional local extra + `embedding_index_metadata` | P3.1, P2.1 | P1 | Dimension-safe embedding layer | Refuses silent dimension mismatch; exposes re-index workflow | Mocked unit tests for dimension guard & re-index state | **Completed** |
+| **P4.2** | Document Ingestion & Chunking | Validate `.md`, `.txt`, `.log`, `.pdf`; doc-aware chunking preserving stack traces; metadata tagging; delete/re-index | P4.1 | P1 | Searchable pgvector knowledge base | Cross-project isolation; re-index works cleanly | Ingestion & chunking unit/integration tests | **Completed** |
+| **P4.3** | Hybrid Retrieval, Citations & UI | Combine pgvector cosine + Postgres FTS + metadata filter + prompt-injection boundary + `/knowledge-base` UI | P4.2, P2.7 | P1 | Cited grounded RAG retrieval | Returns source/chunk IDs & excerpts; says when none found | `Recall@k` eval dataset + API tests | **Completed** |
 
 ---
 
-### Phase 5 — Safe LangChain Tools & Tool Calling *(MVP / V1 Tools)*
+### Phase 5 — Safe LangChain Tools & Tool Calling *(MVP / V1 Tools — Completed)*
 
 | Task ID | Task Name | Description | Dependencies | Priority | Expected Outcome | Acceptance Criteria | Testing Requirements | Status |
 |---|---|---|---|---|---|---|---|---|
-| **P5.1** | Tool Framework & Read-Only Tools | Typed Pydantic tools with auth, timeouts, truncation, redaction, audit log: `parse_log_file`, `search_logs`, `search_incident_knowledge`, `get_demo_service_metrics`, `generate_incident_report` | P2.5, P4.3 | P2 | Safe core agent toolset | Bounded outputs; demo metrics flagged `simulated: true` | Tool validation, auth & redaction tests | **Not Started** |
-| **P5.2** | SSRF-Safe Health Check & GitHub Read-Only Tools | `check_api_health` (allowlist + IP/redirect validation), `search_github_repository`, `get_recent_github_commits`, `/integrations` UI | P5.1 | P2 | Controlled external read diagnostics | Blocks non-allowlisted hosts, metadata IPs; GitHub token never exposed | SSRF block & read-only GitHub mocked tests | **Not Started** |
+| **P5.1** | Tool Framework & Read-Only Tools | Typed Pydantic tools with auth, timeouts, truncation, redaction, audit log: `parse_log_file`, `search_logs`, `search_incident_knowledge`, `get_demo_service_metrics`, `generate_incident_report` | P2.5, P4.3 | P2 | Safe core agent toolset | Bounded outputs; demo metrics flagged `simulated: true` | Tool validation, auth & redaction tests | **Completed** |
+| **P5.2** | SSRF-Safe Health Check & GitHub Read-Only Tools | `check_api_health` (allowlist + IP/redirect validation), `search_github_repository`, `get_recent_github_commits`, `/integrations` UI | P5.1 | P2 | Controlled external read diagnostics | Blocks non-allowlisted hosts, metadata IPs; GitHub token never exposed | SSRF block & read-only GitHub mocked tests | **Completed** |
 
 ---
 
-### Phase 6 — LangGraph Multi-Agent Workflow *(MVP / V1 Orchestration)*
+### Phase 6 — LangGraph Multi-Agent Workflow *(MVP / V1 Orchestration — Completed)*
 
 | Task ID | Task Name | Description | Dependencies | Priority | Expected Outcome | Acceptance Criteria | Testing Requirements | Status |
 |---|---|---|---|---|---|---|---|---|
-| **P6.1** | Multi-Agent State Graph | Typed state + nodes (`Supervisor`, `Log Analysis`, `RAG`, `Code Analysis`, `Root Cause`, `Resolution`, `Report`) wired solely through `provider_manager` | P3.2, P4.3, P5.1 | P2 | Stateful conditional investigation graph | Zero direct provider imports in nodes; fallback traces saved; never replays side-effecting tools; honest uncertainty | Graph routing, retry/fallback & mocked E2E workflow tests | **Not Started** |
-| **P6.2** | Investigation API & UI Progress | `POST /incidents/{id}/investigations`, status/events polling, timeline & evidence view in `/incidents/[id]` | P6.1, P2.7 | P2 | End-to-end usable investigations | Persists events, evidence, citations, hypotheses, report | API + UI rendering tests | **Not Started** |
+| **P6.1** | Multi-Agent State Graph | Typed state + nodes (`Supervisor`, `Log Analysis`, `RAG`, `Code Analysis`, `Root Cause`, `Resolution`, `Report`) wired solely through `provider_manager` | P3.2, P4.3, P5.1 | P2 | Stateful conditional investigation graph | Zero direct provider imports in nodes; fallback traces saved; never replays side-effecting tools; honest uncertainty | Graph routing, retry/fallback & mocked E2E workflow tests | **Completed** |
+| **P6.2** | Investigation API & UI Progress | `POST /incidents/{id}/investigations`, status/events polling, timeline & evidence view in `/incidents/[id]` | P6.1, P2.7 | P2 | End-to-end usable investigations | Persists events, evidence, citations, hypotheses, report | API + UI rendering tests | **Completed** |
 
 ---
 

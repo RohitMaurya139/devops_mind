@@ -7,7 +7,8 @@ from app.core.logging import redact_secrets
 from app.main import app
 
 
-def test_health_endpoint_returns_honest_status() -> None:
+def test_health_endpoint_returns_honest_status(monkeypatch) -> None:
+    monkeypatch.setattr("app.api.v1.health.check_database_connection", lambda: "unavailable")
     client = TestClient(app)
     response = client.get("/api/v1/health")
 
@@ -15,7 +16,7 @@ def test_health_endpoint_returns_honest_status() -> None:
     payload = response.json()
     assert payload["status"] == "ok"
     assert payload["app_name"] == "DevOpsMind"
-    assert payload["database_status"] == "not_checked"
+    assert payload["database_status"] == "unavailable"
     assert set(payload["llm_providers"].keys()) == {"gemini", "groq", "nvidia"}
     for info in payload["llm_providers"].values():
         # /health must never fabricate connectivity status
@@ -24,6 +25,7 @@ def test_health_endpoint_returns_honest_status() -> None:
 
 
 def test_health_never_exposes_provider_api_keys(monkeypatch) -> None:
+    monkeypatch.setattr("app.api.v1.health.check_database_connection", lambda: "connected")
     fake_gemini = "AIzaSyFAKEKEY1234567890abcdefghijklmnop"
     fake_groq = "gsk_FAKEGROQKEY1234567890abcdef"
     fake_nvidia = "nvapi-FAKENVKEY1234567890abcdef"

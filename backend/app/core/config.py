@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     # Security / Auth
     secret_key: str = Field(default="dev-only-insecure-change-me", repr=False)
     local_dev_auth_mode: bool = True
+    access_token_expire_minutes: int = Field(default=60 * 24, gt=0, le=60 * 24 * 30)
 
     # Database (PostgreSQL + pgvector)
     database_url: str = (
@@ -73,8 +74,18 @@ class Settings(BaseSettings):
     # Safety limits
     max_upload_size_mb: int = Field(default=5, gt=0, le=50)
     max_log_preview_chars: int = Field(default=20_000, gt=0, le=200_000)
+    log_storage_dir: str = str(Path(__file__).resolve().parents[2] / "uploads" / "logs")
     health_check_allowlist: str = ""
+    github_api_base_url: str = "https://api.github.com"
     playground_rate_limit_per_min: int = Field(default=10, gt=0, le=120)
+
+    @property
+    def health_check_allowlist_hosts(self) -> list[str]:
+        return [
+            host.strip().lower()
+            for host in self.health_check_allowlist.split(",")
+            if host.strip()
+        ]
 
     @field_validator("gemini_api_key", "groq_api_key", "nvidia_api_key", mode="before")
     @classmethod

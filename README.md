@@ -2,7 +2,7 @@
 
 **Multi-LLM Agentic AI-powered DevOps Incident Investigation and Response Platform**
 
-> **Status:** Phase 1 in progress (project setup & architecture foundation).
+> **Status:** Phases 1–6 completed; Phase 7 next (Human Approval, Postgres Checkpointing & Similar-Incident Memory).
 > **Budget Policy:** Zero-budget (target ₹0 mandatory spend) — powered by free-tier APIs (**Google Gemini**, **Groq**, **NVIDIA NIM**) and free-tier hosted embeddings. **No Ollama or local LLM installation required.**
 
 DevOpsMind investigates application incidents using LangChain, LangGraph, hybrid RAG, safe read-only diagnostic tools, human-in-the-loop approvals, and centralized multi-LLM routing with intelligent fallback, side-by-side Model Playground comparison, and benchmark evaluation.
