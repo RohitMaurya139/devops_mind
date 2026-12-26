@@ -90,3 +90,26 @@ class IncidentEventResponse(BaseModel):
     message: str
     payload_json: dict[str, Any]
     created_at: datetime
+
+
+class SimilarIncidentMatchResponse(BaseModel):
+    source: Literal["resolved_incident", "past_incident_doc"]
+    citation_label: str
+    title: str
+    service: str | None
+    environment: str | None
+    status: str | None
+    score: float
+    matched_terms: list[str]
+    excerpt: str
+    incident_id: UUID | None = None
+    document_id: UUID | None = None
+    created_at: datetime | None = None
+
+
+class SimilarIncidentsResponse(BaseModel):
+    incident_id: UUID
+    project_id: UUID
+    retrieval_mode: str
+    matches: list[SimilarIncidentMatchResponse]
+    note: str | None = None

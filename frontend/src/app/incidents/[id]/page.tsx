@@ -6,31 +6,39 @@ import { useParams, useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
+  CheckCircle2,
   Download,
   Eye,
   FileText,
   Play,
+  ShieldAlert,
   Sparkles,
   Trash2,
   Upload,
+  XCircle,
 } from "lucide-react";
 import { AuthGuard } from "@/components/AuthGuard";
 import {
+  decideApproval,
   deleteIncident,
   deleteLogFile,
   getIncident,
   getLatestReport,
   getLogPreview,
+  listApprovals,
   listFindings,
   listIncidentEvents,
   listIncidentEvidence,
   listInvestigations,
   listLogs,
+  listSimilarIncidents,
   parseLogFile,
   pasteLogText,
+  resumeInvestigation,
   startInvestigation,
   updateIncident,
   uploadLogFile,
+  type ApprovalRequestResponse,
   type EvidenceItemResponse,
   type FindingResponse,
   type IncidentEventResponse,
@@ -41,6 +49,7 @@ import {
   type LogFileResponse,
   type ParsedLogSummary,
   type ReportResponse,
+  type SimilarIncidentsResponse,
   type WorkflowRunResponse,
 } from "@/lib/api/client";
 
@@ -65,7 +74,10 @@ function IncidentDetailContent() {
   const [evidence, setEvidence] = useState<EvidenceItemResponse[]>([]);
   const [events, setEvents] = useState<IncidentEventResponse[]>([]);
   const [runs, setRuns] = useState<WorkflowRunResponse[]>([]);
+  const [approvals, setApprovals] = useState<ApprovalRequestResponse[]>([]);
+  const [approvalNotes, setApprovalNotes] = useState<Record<string, string>>({});
   const [findings, setFindings] = useState<FindingResponse[]>([]);
+  const [similar, setSimilar] = useState<SimilarIncidentsResponse | null>(null);
   const [report, setReport] = useState<ReportResponse | null>(null);
   const [lastLaunch, setLastLaunch] = useState<InvestigationLaunchResponse | null>(null);
   const [preview, setPreview] = useState<LogFilePreviewResponse | null>(null);
@@ -80,21 +92,26 @@ function IncidentDetailContent() {
     setLoading(true);
     setError(null);
     try {
-      const [inc, logRows, evRows, eventRows, runRows, findingRows, rep] = await Promise.all([
-        getIncident(incidentId),
-        listLogs(incidentId),
-        listIncidentEvidence(incidentId),
-        listIncidentEvents(incidentId),
-        listInvestigations(incidentId),
-        listFindings(incidentId),
-        getLatestReport(incidentId),
-      ]);
+      const [inc, logRows, evRows, eventRows, runRows, approvalRows, findingRows, similarRes, rep] =
+        await Promise.all([
+          getIncident(incidentId),
+          listLogs(incidentId),
+          listIncidentEvidence(incidentId),
+          listIncidentEvents(incidentId),
+          listInvestigations(incidentId),
+          listApprovals(incidentId),
+          listFindings(incidentId),
+          listSimilarIncidents(incidentId, 5),
+          getLatestReport(incidentId),
+        ]);
       setIncident(inc);
       setLogs(logRows);
       setEvidence(evRows);
       setEvents(eventRows);
       setRuns(runRows);
+      setApprovals(approvalRows);
       setFindings(findingRows);
+      setSimilar(similarRes);
       setReport(rep);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load incident.");
@@ -116,6 +133,37 @@ function IncidentDetailContent() {
       await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Investigation failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleApprovalDecision(
+    approvalId: string,
+    decision: "approved" | "rejected",
+  ) {
+    setBusy(true);
+    setError(null);
+    try {
+      const note = approvalNotes[approvalId]?.trim() || undefined;
+      await decideApproval(approvalId, { decision, note });
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not record approval decision.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResumeRun(runId: string, note?: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      const launch = await resumeInvestigation(runId, { note: note?.trim() || undefined });
+      setLastLaunch(launch);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not resume investigation.");
     } finally {
       setBusy(false);
     }
@@ -359,6 +407,108 @@ function IncidentDetailContent() {
         )}
       </section>
 
+      {approvals.length > 0 && (
+        <section className="rounded-xl border border-amber-500/30 bg-[#0f1622] p-6">
+          <div className="flex items-center gap-2">
+            <ShieldAlert className="h-4 w-4 text-amber-300" />
+            <h2 className="text-sm font-semibold text-white">
+              Human Approvals ({approvals.length})
+            </h2>
+          </div>
+          <p className="mt-1 text-xs text-slate-400">
+            Write or change operations pause via LangGraph interrupt until explicitly approved or
+            rejected. No automatic write runs without approval.
+          </p>
+          <ul className="mt-4 space-y-3">
+            {approvals.map((req) => {
+              const payloadRunId =
+                typeof req.action_payload.workflow_run_id === "string"
+                  ? req.action_payload.workflow_run_id
+                  : null;
+              const pausedRun = payloadRunId
+                ? runs.find((r) => r.id === payloadRunId && r.status === "approval_required")
+                : undefined;
+              const isPending = req.status === "pending";
+              return (
+                <li
+                  key={req.id}
+                  className="rounded-lg border border-slate-800 bg-[#0b1019] p-4 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-amber-200">{req.action_type}</span>
+                    <span
+                      className={`rounded border px-2 py-0.5 text-[10px] font-medium uppercase ${
+                        req.status === "approved"
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                          : req.status === "rejected"
+                            ? "border-red-500/40 bg-red-500/10 text-red-300"
+                            : "border-amber-500/40 bg-amber-500/10 text-amber-300"
+                      }`}
+                    >
+                      {req.status}
+                    </span>
+                  </div>
+                  <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded border border-slate-800 bg-[#090d14] p-2.5 font-mono text-[11px] text-slate-300">
+                    {JSON.stringify(req.action_payload, null, 2)}
+                  </pre>
+
+                  {isPending && (
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <input
+                        type="text"
+                        value={approvalNotes[req.id] ?? ""}
+                        onChange={(e) =>
+                          setApprovalNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
+                        }
+                        placeholder="Optional reviewer note (audited)..."
+                        aria-label={`Reviewer note for ${req.action_type}`}
+                        className="min-w-56 flex-1 rounded-lg border border-slate-700 bg-[#090d14] px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleApprovalDecision(req.id, "approved")}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleApprovalDecision(req.id, "rejected")}
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-medium text-red-200 hover:bg-red-500/25 disabled:opacity-50"
+                      >
+                        <XCircle className="h-3.5 w-3.5" /> Reject
+                      </button>
+                    </div>
+                  )}
+
+                  {!isPending && pausedRun && (
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
+                      <span className="text-[11px] text-slate-400">
+                        Decision recorded. Resume paused workflow run{" "}
+                        <span className="font-mono text-slate-200">
+                          {pausedRun.graph_thread_id}
+                        </span>
+                        .
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleResumeRun(pausedRun.id, approvalNotes[req.id])}
+                        className="inline-flex items-center gap-1 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-medium text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+                      >
+                        <Play className="h-3.5 w-3.5" /> Resume Investigation
+                      </button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       {(report || findings.length > 0 || runs.length > 0) && (
         <section className="grid gap-6 lg:grid-cols-2">
           <div className="rounded-xl border border-slate-800 bg-[#0f1622] p-6">
@@ -550,6 +700,63 @@ function IncidentDetailContent() {
               {JSON.stringify(lastParsed.http_status_counts)}
             </p>
           </div>
+        )}
+      </section>
+
+      <section className="rounded-xl border border-slate-800 bg-[#0f1622] p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-white">
+            Similar Past Incidents ({similar?.matches.length ?? 0})
+          </h2>
+          {similar && (
+            <span className="rounded border border-slate-700 bg-[#0b1019] px-2 py-0.5 text-[10px] font-medium text-slate-400">
+              Mode: {similar.retrieval_mode}
+            </span>
+          )}
+        </div>
+        {!similar || similar.matches.length === 0 ? (
+          <p className="mt-3 text-xs text-slate-500">
+            {similar?.note ??
+              "No resolved similar incidents or archived post-mortems matched in this project."}
+          </p>
+        ) : (
+          <ul className="mt-4 grid gap-3 md:grid-cols-2">
+            {similar.matches.map((match) => (
+              <li
+                key={`${match.source}-${match.citation_label}`}
+                className="rounded-lg border border-slate-800 bg-[#0b1019] p-3 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] text-cyan-300">
+                    {match.citation_label}
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    score {match.score.toFixed(2)} · {match.status ?? "archived"}
+                  </span>
+                </div>
+                <p className="mt-1.5 font-medium text-slate-100">
+                  {match.incident_id ? (
+                    <Link
+                      href={`/incidents/${match.incident_id}`}
+                      className="hover:text-cyan-300 hover:underline"
+                    >
+                      {match.title}
+                    </Link>
+                  ) : (
+                    match.title
+                  )}
+                </p>
+                {match.matched_terms.length > 0 && (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Matched: {match.matched_terms.slice(0, 6).join(", ")}
+                  </p>
+                )}
+                <p className="mt-1.5 line-clamp-3 whitespace-pre-wrap text-[11px] text-slate-300">
+                  {match.excerpt}
+                </p>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 

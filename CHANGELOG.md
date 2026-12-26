@@ -4,6 +4,50 @@ All meaningful changes to **DevOpsMind** are documented in this file.
 
 ## [Unreleased]
 
+### 2026-12-26 — Phase 9 (`P9.2`): Dockerfiles, Full Compose Stack & Deployment Guide (All 9 Phases Complete!)
+- Added non-root `backend/Dockerfile` (Python `3.12-slim`, `uv:0.14.0` matching `uv.lock`, auto `alembic upgrade head`, healthcheck) and `backend/.dockerignore`.
+- Added multi-stage non-root `frontend/Dockerfile` (`node:22-alpine`, `pnpm@10.17.1`, public `NEXT_PUBLIC_API_BASE_URL` build arg only, healthcheck) and `frontend/.dockerignore`.
+- Extended `infra/docker-compose.yml` with `full-stack` profile (`backend` + `frontend` bound to `127.0.0.1` + `devopsmind_uploads` volume), keeping `db` as the fast default.
+- Added `docs/deployment.md` (local native, full-stack Compose, separate-platform free-tier cloud deployment, security checklist) and refreshed `README.md`.
+- Verified `docker compose -f infra/docker-compose.yml --profile full-stack config --quiet` (`DOCKER_COMPOSE_CONFIG_OK`), PyYAML validation, and static secret scan.
+
+### 2026-12-26 — Phase 9 (`P9.1`): E2E Acceptance & Security Regression Suite
+- Added `backend/tests/test_e2e_acceptance_and_security.py` verifying the full synthetic Node.js MongoDB timeout lifecycle offline (KB ingestion, resolved similar-incident memory, log upload & parse, LangGraph workflow, HITL `interrupt()`/`reject`/`resume`, blocked unapproved write, persistence, cross-user `404` isolation).
+- Added security regressions for upload fuzzing (disguised HTML, binary NUL bytes, oversized `413`, path-traversal neutralization), raw GitHub token rejection (`422`), SSRF IP/scheme/credential/allowlist blocks, `<untrusted_context>` prompt-injection framing, static secret-leak scan across source/docs/sample data, and architectural import audit (zero `langchain_ollama`, zero direct LLM SDKs in `backend/app/ai/`).
+- Verified with `uv run --no-sync ruff check .` (clean) and `uv run --no-sync pytest` (**64 passed in 14.25s, 0 warnings**).
+
+### 2026-12-26 — Phase 8 (`P8.3`): Model Evaluator, Benchmark Suite & `/agents` Viewer (Phase 8 Complete)
+- Added fixed versioned synthetic benchmark suite `evals/incidents_benchmark_v1.json` (`v1.0.0`, 3 cases including an insufficient-evidence case).
+- Implemented `backend/app/llm/model_evaluator.py` routed strictly through `ProviderManager` with deterministic rubric scoring (classification, log quality, cautious reasoning, citation grounding penalizing hallucinations), honest nullable tokens/latency, and persistence in `model_evaluation_runs`/`model_evaluation_results`.
+- Added `GET /api/v1/llm/evaluations/suite`, rate-limited `POST /api/v1/llm/projects/{project_id}/evaluations`, `GET /api/v1/llm/projects/{project_id}/evaluations`, and `GET /api/v1/llm/projects/{project_id}/evaluations/{run_id}` (`401`/`404` owner isolation).
+- Replaced `frontend/src/app/agents/page.tsx` placeholder with the live **Agents, Execution Traces & Evaluations** UI (all 14 frontend routes are now live — zero placeholders remain!).
+- Verified with `backend/tests/test_model_evaluator.py` (**61 passed, 0 warnings**), `ruff` clean, live Postgres `SMOKE_P83_OK` (`127.0.0.1:5433`), and frontend `typecheck`/`lint`/`build` (14 routes, `/agents` at `3.87 kB`).
+
+### 2026-12-26 — Phase 8 (`P8.2`): LLM Provider Settings UI (`/settings`)
+- Added typed `probeLLMProvider`, `listProjectAssignments`, and `updateProjectAssignment` helpers in `frontend/src/lib/api/client.ts`.
+- Replaced `frontend/src/app/settings/page.tsx` placeholder with the live **Settings & LLM Provider Configuration** UI: masked key presence flags (`Key configured` / `Not set`), honest `not_probed` default with explicit **Probe Connectivity** button per provider, per-agent primary provider/model/temperature selectors with provenance badges (`database`/`env`/`default`), and add/reorder/remove fallback chain controls.
+- Verified frontend `typecheck`, `lint` (0 errors/warnings), and `build` (**14 routes**, `/settings` at `7.12 kB`).
+
+### 2026-12-26 — Phase 8 (`P8.1`): Model Playground (`/model-playground`)
+- Added thread-safe sliding-window rate limiter (`backend/app/services/playground_rate_limit.py`) enforcing `PLAYGROUND_RATE_LIMIT_PER_MIN` (`429` + `Retry-After`).
+- Added `GET /api/v1/llm/playground/sample-incident` and `POST /api/v1/llm/playground/compare` (`backend/app/api/v1/llm.py`, `backend/app/schemas/llm.py`) supporting `text`, `structured`, and `tool_calling` modes across 1–4 selected models without silent fallback, redacting secrets before outbound calls, returning honest nullable token counts (`None` → `N/A`), and recording `LLMCallTrace(source="playground")`.
+- Replaced `frontend/src/app/model-playground/page.tsx` placeholder with the live side-by-side comparison UI (model slots, configured badges, evaluation mode toggle, temperature slider, sample incident button, privacy warning, and honest metric cards).
+- Verified with `backend/tests/test_playground.py` (**59 passed, 0 warnings**), `ruff` clean, and frontend `typecheck`/`lint`/`build` (14 routes, `/model-playground` at `3.81 kB`).
+
+### 2026-12-26 — Phase 7 (`P7.2`): Similar-Incident Retrieval Memory (Phase 7 Complete)
+- Added `backend/app/services/similar_incidents.py` combining strictly project-scoped resolved/closed `Incident` records (ranked by service/environment match + token overlap over incident text, findings, and evidence) with indexed `past_incident` KB documents via hybrid RAG.
+- Enforced secret redaction, honest empty results, `<untrusted_similar_incidents>` prompt-injection boundary, and graceful `EmbeddingIndexMismatchError` fallback (keeps resolved-incident memory working while reporting the index warning).
+- Added `GET /api/v1/incidents/{incident_id}/similar?limit=5` (`401`/`404` owner isolation) and wired similar-incident citations into LangGraph `retrieve_runbooks` / `synthesize_hypotheses`.
+- Added the **Similar Past Incidents** panel to `/incidents/[id]` with citation labels, scores, matched signals, and clickable links to historical incidents.
+- Verified with `backend/tests/test_similar_incidents.py` (**57 passed, 0 warnings**), live Postgres `SMOKE_P72_OK` (`127.0.0.1:5433`), `ruff` clean, and frontend `typecheck`/`lint`/`build` (14 routes).
+
+### 2026-12-26 — Phase 7 (`P7.1`): Postgres Checkpointer, HITL Approval `interrupt()` & Resume Flow
+- Installed `langgraph-checkpoint-postgres==3.3.0` (`psycopg-pool==3.3.4`) and added `backend/app/ai/graph/checkpointer.py` (SQLAlchemy URL normalization + idempotent `PostgresSaver.setup()`).
+- Updated LangGraph workflow (`state.py`, `nodes.py`, `workflow.py`) with idempotent `create_approval_request` node before `human_approval_gate` (`interrupt()` / `Command(resume=...)`), pre-invoke DB decision verification to prevent checkpoint poisoning, read-only safety default (zero automatic write execution), and immutable `ApprovalRequest.action_payload` audit trail.
+- Added owner-scoped routes: `GET /api/v1/incidents/{id}/approvals`, `POST /api/v1/approvals/{id}/decision`, and `POST /api/v1/investigations/{run_id}/resume` (`409` on pending resume or double decision, `404` cross-user isolation), plus optional `proposed_action` on `POST /incidents/{id}/investigations`.
+- Added the **Human Approvals** panel on `/incidents/[id]` (`frontend/src/app/incidents/[id]/page.tsx`) with payload preview, reviewer note, Approve/Reject buttons, and Resume Investigation trigger.
+- Verified with `backend/tests/test_approvals_hitl.py` (**55 passed, 0 warnings**), live cross-connection `PostgresSaver` smoke test on `127.0.0.1:5433`, `ruff` clean, and frontend `typecheck`/`lint`/`build` (14 routes).
+
 ### 2026-12-26 — Phase 6 (`P6.2`): Investigation API & `/incidents/[id]` UI (Phase 6 Complete)
 - Added owner-scoped investigation routes (`POST/GET /incidents/{id}/investigations`, `GET /investigations/{run_id}`, `GET /incidents/{id}/findings`, `GET /incidents/{id}/report`).
 - Upgraded `/incidents/[id]` with **Run Investigation** action, honest `llm_mode` / assessment summary, run history, findings cards, and Markdown report viewer with `.md` download.

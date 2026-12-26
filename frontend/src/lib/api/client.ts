@@ -371,6 +371,38 @@ export function listIncidentEvidence(incidentId: string): Promise<EvidenceItemRe
   return apiRequest<EvidenceItemResponse[]>(`/api/v1/incidents/${incidentId}/evidence`);
 }
 
+export interface SimilarIncidentMatch {
+  source: "resolved_incident" | "past_incident_doc" | string;
+  citation_label: string;
+  title: string;
+  service: string | null;
+  environment: string | null;
+  status: string | null;
+  score: number;
+  matched_terms: string[];
+  excerpt: string;
+  incident_id: string | null;
+  document_id: string | null;
+  created_at: string | null;
+}
+
+export interface SimilarIncidentsResponse {
+  incident_id: string;
+  project_id: string;
+  retrieval_mode: string;
+  matches: SimilarIncidentMatch[];
+  note: string | null;
+}
+
+export function listSimilarIncidents(
+  incidentId: string,
+  limit = 5,
+): Promise<SimilarIncidentsResponse> {
+  return apiRequest<SimilarIncidentsResponse>(
+    `/api/v1/incidents/${incidentId}/similar?limit=${limit}`,
+  );
+}
+
 // --- Logs ---
 export function listLogs(incidentId: string): Promise<LogFileResponse[]> {
   return apiRequest<LogFileResponse[]>(`/api/v1/incidents/${incidentId}/logs`);
@@ -584,6 +616,23 @@ export interface WorkflowRunResponse {
   error_summary: string | null;
 }
 
+export interface ProposedActionPayload {
+  action_type: string;
+  target?: string;
+  description: string;
+}
+
+export interface ApprovalRequestResponse {
+  id: string;
+  incident_id: string;
+  action_type: string;
+  action_payload: Record<string, unknown>;
+  status: "pending" | "approved" | "rejected" | "expired" | string;
+  requested_at: string;
+  decided_at: string | null;
+  decided_by: string | null;
+}
+
 export interface InvestigationLaunchResponse {
   run: WorkflowRunResponse;
   llm_mode: string;
@@ -591,6 +640,9 @@ export interface InvestigationLaunchResponse {
   confidence_score: number | null;
   citations: string[];
   approval_required: boolean;
+  pending_approval_id: string | null;
+  approval_decision: string | null;
+  approval_execution_note: string | null;
   errors: string[];
   report_markdown: string;
 }
@@ -613,11 +665,46 @@ export interface ReportResponse {
   created_at: string;
 }
 
-export function startInvestigation(incidentId: string): Promise<InvestigationLaunchResponse> {
+export function startInvestigation(
+  incidentId: string,
+  payload?: { allowlisted_health_url?: string; proposed_action?: ProposedActionPayload },
+): Promise<InvestigationLaunchResponse> {
   return apiRequest<InvestigationLaunchResponse>(
     `/api/v1/incidents/${incidentId}/investigations`,
-    { method: "POST" },
+    payload
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      : { method: "POST" },
   );
+}
+
+export function listApprovals(incidentId: string): Promise<ApprovalRequestResponse[]> {
+  return apiRequest<ApprovalRequestResponse[]>(`/api/v1/incidents/${incidentId}/approvals`);
+}
+
+export function decideApproval(
+  approvalId: string,
+  payload: { decision: "approved" | "rejected"; note?: string },
+): Promise<ApprovalRequestResponse> {
+  return apiRequest<ApprovalRequestResponse>(`/api/v1/approvals/${approvalId}/decision`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function resumeInvestigation(
+  runId: string,
+  payload?: { note?: string },
+): Promise<InvestigationLaunchResponse> {
+  return apiRequest<InvestigationLaunchResponse>(`/api/v1/investigations/${runId}/resume`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload ?? {}),
+  });
 }
 
 export function listInvestigations(incidentId: string): Promise<WorkflowRunResponse[]> {
@@ -637,4 +724,273 @@ export async function getLatestReport(incidentId: string): Promise<ReportRespons
     }
     throw err;
   }
+}
+
+// --- Multi-LLM Catalog & Model Playground ---
+export interface LLMProviderStatus {
+  provider: string;
+  configured: boolean;
+  default_model: string;
+  connectivity_status: string;
+}
+
+export interface LLMModelInfo {
+  provider: string;
+  model: string;
+  display_name: string;
+  capabilities: {
+    supports_tool_calling: boolean;
+    supports_structured_output: boolean;
+    supports_streaming: boolean;
+    max_context_tokens: number | null;
+  };
+  free_tier_note: string;
+  is_default: boolean;
+}
+
+export type PlaygroundMode = "text" | "structured" | "tool_calling";
+
+export interface PlaygroundTarget {
+  provider: "gemini" | "groq" | "nvidia";
+  model: string;
+}
+
+export interface PlaygroundTargetResult {
+  provider: string;
+  model: string;
+  status: "ok" | "error";
+  response_text: string | null;
+  structured_output: Record<string, unknown> | null;
+  tool_calls: Array<Record<string, unknown>> | null;
+  latency_ms: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  tool_call_ok: boolean | null;
+  structured_output_ok: boolean | null;
+  error_type: string | null;
+  safe_error_summary: string | null;
+}
+
+export interface PlaygroundCompareResponse {
+  mode: PlaygroundMode;
+  prompt_redacted: boolean;
+  results: PlaygroundTargetResult[];
+  note: string;
+}
+
+export interface SampleIncidentPromptResponse {
+  title: string;
+  prompt: string;
+  simulated: boolean;
+}
+
+export function getLLMProviders(): Promise<LLMProviderStatus[]> {
+  return apiRequest<LLMProviderStatus[]>("/api/v1/llm/providers");
+}
+
+export function getLLMModels(): Promise<LLMModelInfo[]> {
+  return apiRequest<LLMModelInfo[]>("/api/v1/llm/models");
+}
+
+export function getPlaygroundSampleIncident(): Promise<SampleIncidentPromptResponse> {
+  return apiRequest<SampleIncidentPromptResponse>("/api/v1/llm/playground/sample-incident");
+}
+
+export function comparePlaygroundModels(payload: {
+  project_id?: string;
+  prompt: string;
+  mode: PlaygroundMode;
+  temperature: number;
+  targets: PlaygroundTarget[];
+}): Promise<PlaygroundCompareResponse> {
+  return apiRequest<PlaygroundCompareResponse>("/api/v1/llm/playground/compare", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+
+export interface ProviderProbeResponse {
+  provider: string;
+  model: string;
+  configured: boolean;
+  status: "healthy" | "unconfigured" | "auth_error" | "rate_limited" | "error";
+  latency_ms: number | null;
+  error_type: string | null;
+  safe_message: string;
+  probed_at: string;
+}
+
+export interface FallbackTarget {
+  provider: "gemini" | "groq" | "nvidia";
+  model: string;
+}
+
+export interface AgentAssignmentResponse {
+  agent_role: string;
+  provider: "gemini" | "groq" | "nvidia" | string;
+  model: string;
+  temperature: number;
+  fallback_chain: FallbackTarget[];
+  required_capabilities: string[];
+  source: "database" | "env" | "default";
+}
+
+export function probeLLMProvider(
+  provider: "gemini" | "groq" | "nvidia",
+  model?: string,
+): Promise<ProviderProbeResponse> {
+  return apiRequest<ProviderProbeResponse>(`/api/v1/llm/providers/${provider}/probe`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(model ? { model } : {}),
+  });
+}
+
+export function listProjectAssignments(projectId: string): Promise<AgentAssignmentResponse[]> {
+  return apiRequest<AgentAssignmentResponse[]>(
+    `/api/v1/llm/projects/${projectId}/assignments`,
+  );
+}
+
+export function updateProjectAssignment(
+  projectId: string,
+  agentRole: string,
+  payload: {
+    provider: "gemini" | "groq" | "nvidia";
+    model: string;
+    temperature: number;
+    fallback_chain: FallbackTarget[];
+    required_capabilities: Record<string, boolean>;
+  },
+): Promise<AgentAssignmentResponse> {
+  return apiRequest<AgentAssignmentResponse>(
+    `/api/v1/llm/projects/${projectId}/assignments/${encodeURIComponent(agentRole)}`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export interface LLMCallTraceResponse {
+  id: string;
+  project_id: string | null;
+  incident_id: string | null;
+  workflow_run_id: string | null;
+  source: "agent" | "playground" | "eval" | string;
+  agent_role: string | null;
+  provider: string;
+  model: string;
+  attempt: number;
+  fallback_from: string | null;
+  error_type: string | null;
+  latency_ms: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  tool_call_ok: boolean | null;
+  structured_output_ok: boolean | null;
+  safe_error_summary: string | null;
+  created_at: string;
+}
+
+export interface BenchmarkSuiteResponse {
+  suite_version: string;
+  description: string;
+  simulated: boolean;
+  case_count: number;
+  cases: Array<{
+    incident_key: string;
+    title: string;
+    service: string;
+    environment: string;
+    expected_category: string;
+  }>;
+}
+
+export interface EvaluationResultResponse {
+  id: string;
+  run_id: string;
+  incident_key: string;
+  provider: string;
+  model: string;
+  classification_score: number | null;
+  log_quality_score: number | null;
+  reasoning_score: number | null;
+  grounding_score: number | null;
+  citation_score: number | null;
+  tool_call_ok: boolean | null;
+  structured_output_ok: boolean | null;
+  latency_ms: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  raw_output_json: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface EvaluationRunResponse {
+  id: string;
+  project_id: string | null;
+  suite_version: string;
+  status: string;
+  started_at: string;
+  completed_at: string | null;
+  summary_json: {
+    suite_version?: string;
+    case_count?: number;
+    note?: string;
+    models?: Record<string, Record<string, number | null>>;
+  };
+}
+
+export interface EvaluationRunDetailResponse extends EvaluationRunResponse {
+  results: EvaluationResultResponse[];
+}
+
+export function listProjectTraces(
+  projectId: string,
+  params?: { source?: string; provider?: string; limit?: number },
+): Promise<LLMCallTraceResponse[]> {
+  const qs = new URLSearchParams();
+  if (params?.source) qs.set("source", params.source);
+  if (params?.provider) qs.set("provider", params.provider);
+  if (params?.limit) qs.set("limit", String(params.limit));
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest<LLMCallTraceResponse[]>(
+    `/api/v1/llm/projects/${projectId}/traces${suffix}`,
+  );
+}
+
+export function getBenchmarkSuite(): Promise<BenchmarkSuiteResponse> {
+  return apiRequest<BenchmarkSuiteResponse>("/api/v1/llm/evaluations/suite");
+}
+
+export function listProjectEvaluations(projectId: string): Promise<EvaluationRunResponse[]> {
+  return apiRequest<EvaluationRunResponse[]>(
+    `/api/v1/llm/projects/${projectId}/evaluations`,
+  );
+}
+
+export function getProjectEvaluationDetail(
+  projectId: string,
+  runId: string,
+): Promise<EvaluationRunDetailResponse> {
+  return apiRequest<EvaluationRunDetailResponse>(
+    `/api/v1/llm/projects/${projectId}/evaluations/${runId}`,
+  );
+}
+
+export function runProjectEvaluation(
+  projectId: string,
+  payload: { targets: PlaygroundTarget[]; temperature?: number },
+): Promise<EvaluationRunDetailResponse> {
+  return apiRequest<EvaluationRunDetailResponse>(
+    `/api/v1/llm/projects/${projectId}/evaluations`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    },
+  );
 }

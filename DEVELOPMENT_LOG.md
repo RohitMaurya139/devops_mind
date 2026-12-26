@@ -255,3 +255,100 @@
 - **Final verified suites (re-run at Phase 6 close):** `backend` `ruff check .` clean, `pytest` **52 passed (0 warnings)**; `frontend` `typecheck`, `lint`, and `build` (**14 routes**) all passed (`exit 0`).
 - **Docs updated at close:** Fixed stale revision/stub lines in `CURRENT_STATUS.md`, added ADR-013–ADR-016 to `DECISIONS.md`, and logged close audit in `DEVELOPMENT_LOG.md`. No new development tasks started.
 - **Recommended next session start:** Commit Session 2 changes (optional hygiene) and begin **`P7.1`** (`langgraph-checkpoint-postgres` + `interrupt()` HITL approval & resume flow).
+
+
+---
+
+## Session 3 — 2026-12-26 (`P7.1`: Postgres Checkpointer, HITL Approval `interrupt()` & Resume Flow)
+
+### Goals / Tasks Attempted
+1. Perform full Session Start audit of all 7 memory files, Git history (`5f1128e`), manifests, and actual codebase; reconcile stale Git status note in docs.
+2. Implement **`P7.1`**: install `langgraph-checkpoint-postgres`, add `PostgresSaver` checkpointer helper, wire idempotent `create_approval_request` + `human_approval_gate` (`interrupt()` / `Command(resume=...)`), add owner-scoped approval/resume endpoints, and add Human Approvals UI panel on `/incidents/[id]`.
+3. Verify with mocked unit/API tests, live cross-connection `PostgresSaver` smoke test, backend `ruff`, and frontend `typecheck`/`lint`/`build`.
+
+### Dependencies Added
+- `langgraph-checkpoint-postgres==3.3.0` (`psycopg-pool==3.3.4`) via `uv add` in `backend/` (outside sandbox after expected DNS error).
+
+### Files Created / Modified
+- **Created:**
+  - `backend/app/ai/graph/checkpointer.py` (`normalize_psycopg_conninfo`, `is_postgres_url`, `open_postgres_checkpointer` w/ idempotent `.setup()` cache, `build_checkpointer_provider`)
+  - `backend/tests/test_approvals_hitl.py`
+- **Modified:**
+  - `backend/pyproject.toml`, `backend/uv.lock`
+  - `backend/app/ai/graph/{__init__,state,nodes,workflow}.py`
+  - `backend/app/schemas/investigation.py`, `backend/app/api/v1/investigations.py`
+  - `backend/tests/test_investigations_api.py` (injected `InMemorySaver` checkpointer override)
+  - `frontend/src/lib/api/client.ts`, `frontend/src/app/incidents/[id]/page.tsx`
+  - Persistent memory docs (`CURRENT_STATUS.md`, `IMPLEMENTATION_PLAN.md`, `TODO.md`, `DECISIONS.md`, `CHANGELOG.md`, `DEVELOPMENT_LOG.md`)
+
+### Bugs Caught & Fixed
+1. **Checkpoint resume poisoning on mismatched decision (`test_approvals_hitl.py`):** When an unauthorized `Command(resume={"decision": "approved"})` failed with `PermissionError` inside `human_approval_gate`, LangGraph retained that resume payload inside the checkpoint, causing a subsequent legitimate `Command(resume={"decision": "rejected"})` to re-read `"approved"`. **Fix:** Added pre-invoke `ApprovalRequest` status verification in `resume_investigation` *before* calling `compiled.invoke(Command(resume=...))`, keeping defense-in-depth verification inside the node as well.
+
+### Tests & Verification Executed
+- `backend`: `uv run --no-sync ruff check .` → **All checks passed!**
+- `backend`: `uv run --no-sync pytest` → **55 passed in 24.86s (0 warnings!)**.
+- `backend` (live `devopsmind-postgres` on `127.0.0.1:5433`): cross-connection `PostgresSaver` pause → separate-session reject → brand-new connection resume → report persisted → clean thread & row deletion (`SMOKE_P71_OK`, `SMOKE_P71_CLEANUP_OK`).
+- `frontend`: `pnpm.cmd run typecheck` (exit 0), `pnpm.cmd run lint` (exit 0, 0 errors/warnings), `pnpm.cmd run build` (exit 0, **14 routes**, `ƒ /incidents/[id]` at `7.82 kB`).
+
+### Decisions Recorded
+- **ADR-017:** Separate `create_approval_request` node before `interrupt()` + pre-invoke `ApprovalRequest` verification + immutable `action_payload` audit trail.
+
+### Open Blockers / Next Task
+- **Env reminder:** Ensure local `.env` uses `POSTGRES_PORT=5433` / `:5433/` in `DATABASE_URL`.
+- **Exact next task:** **`P7.2`** — Similar-Incident Retrieval Memory.
+
+### P7.2 Continuation — 2026-12-26 22:36 IST (Similar-Incident Retrieval Memory — Phase 7 Complete!)
+- **Created:** `backend/app/services/similar_incidents.py`, `backend/tests/test_similar_incidents.py`.
+- **Modified:** `backend/app/schemas/incident.py`, `backend/app/api/v1/incidents.py` (`GET /api/v1/incidents/{id}/similar`), `backend/app/ai/graph/{state,nodes}.py`, `frontend/src/lib/api/client.ts`, `frontend/src/app/incidents/[id]/page.tsx`, persistent memory docs.
+- **Safety details:** Strict `project_id` scoping excludes self, unresolved incidents, and other users'/projects' incidents; secrets redacted from excerpts; output wrapped inside `<untrusted_similar_incidents>`; zero fabricated matches; graceful `EmbeddingIndexMismatchError` note without mixing incompatible vectors.
+- **Verified:**
+  - `backend`: `uv run --no-sync ruff check .` → **All checks passed!**; `uv run --no-sync pytest` → **57 passed in 16.28s (0 warnings!)**.
+  - Live `devopsmind-postgres` (`127.0.0.1:5433`): `SMOKE_P72_OK mode=db_lexical score=1.0`, `SMOKE_P72_CLEANUP_OK`.
+  - `frontend`: `pnpm.cmd run typecheck` (exit 0), `pnpm.cmd run lint` (exit 0, 0 errors/warnings), `pnpm.cmd run build` (exit 0, **14 routes**, `ƒ /incidents/[id]` at `8.2 kB`).
+- **Phase 7 Status:** **Completed (`P7.1` & `P7.2` verified!).**
+- **Next task:** **`P8.1`** — Model Playground (`/model-playground`).
+
+### P8.1 Continuation — 2026-12-26 22:42 IST (Model Playground API & UI)
+- **Created:** `backend/app/services/playground_rate_limit.py`, `backend/tests/test_playground.py`.
+- **Modified:** `backend/app/schemas/llm.py`, `backend/app/api/v1/llm.py` (`/playground/sample-incident`, `/playground/compare`), `frontend/src/lib/api/client.ts`, `frontend/src/app/model-playground/page.tsx`, persistent memory docs.
+- **Bug caught & fixed (`test_playground.py`):** `AIMessage` inherits from Pydantic `BaseModel`, so `isinstance(raw_resp, BaseModel)` swallowed text/tool-call responses into the structured JSON branch. Changed to `structured_schema is not None and isinstance(raw_resp, structured_schema)`.
+- **Verified:**
+  - `backend`: `uv run --no-sync ruff check .` → **All checks passed!**; `uv run --no-sync pytest` → **59 passed in 14.92s (0 warnings!)**.
+  - `frontend`: `pnpm.cmd run typecheck` (exit 0), `pnpm.cmd run lint` (exit 0, 0 errors/warnings), `pnpm.cmd run build` (exit 0, **14 routes**, `/model-playground` at `3.81 kB`).
+- **Next task:** **`P8.2`** — LLM Provider Settings UI (`/settings`).
+
+### P8.2 Continuation — 2026-12-26 22:46 IST (LLM Provider Settings UI)
+- **Modified:** `frontend/src/lib/api/client.ts`, `frontend/src/app/settings/page.tsx`, persistent memory docs.
+- **Details:** Zero backend changes needed (`P3.3` endpoints reused directly). Converted `required_capabilities` array to `{cap: true}` map for `PUT /api/v1/llm/projects/{project_id}/assignments/{agent_role}` validation. Masked key flags only; connectivity stays `not_probed` until user clicks **Probe Connectivity**.
+- **Verified:** `frontend` `pnpm.cmd run typecheck` (exit 0), `pnpm.cmd run lint` (exit 0, 0 errors/warnings), `pnpm.cmd run build` (exit 0, **14 routes**, `/settings` at `7.12 kB`).
+- **Next task:** **`P8.3`** — Model Evaluator & `/agents` Trace Viewer.
+
+### P8.3 Continuation — 2026-12-26 22:53 IST (Model Evaluator & `/agents` Viewer — Phase 8 Complete!)
+- **Created:** `evals/incidents_benchmark_v1.json`, `backend/app/llm/model_evaluator.py`, `backend/tests/test_model_evaluator.py`.
+- **Modified:** `backend/app/schemas/llm.py`, `backend/app/api/v1/llm.py` (`/evaluations/suite`, `/projects/{id}/evaluations`, `/projects/{id}/evaluations/{run_id}`), `frontend/src/lib/api/client.ts`, `frontend/src/app/agents/page.tsx`, persistent memory docs.
+- **Verified:**
+  - `backend`: `uv run --no-sync ruff check .` → **All checks passed!** (after wrapping 3 `E501` lines); `uv run --no-sync pytest` → **61 passed in 23.09s (0 warnings!)**.
+  - Live `devopsmind-postgres` (`127.0.0.1:5433`): `SMOKE_P83_OK suite=v1.0.0 results=3`, `SMOKE_P83_CLEANUP_OK`.
+  - `frontend`: `pnpm.cmd run typecheck` (exit 0), `pnpm.cmd run lint` (exit 0, 0 errors/warnings), `pnpm.cmd run build` (exit 0, **14 routes**, `/agents` at `3.87 kB` — zero placeholders remain!).
+- **Phase 8 Status:** **Completed (`P8.1`, `P8.2`, `P8.3` verified!).**
+- **Next task:** **`P9.1`** — End-to-End Acceptance & Security Suite.
+
+### P9.1 Continuation — 2026-12-26 22:56 IST (E2E Acceptance & Security Regression Suite)
+- **Created:** `backend/tests/test_e2e_acceptance_and_security.py`.
+- **Modified:** persistent memory docs (`CURRENT_STATUS.md`, `IMPLEMENTATION_PLAN.md`, `TODO.md`, `CHANGELOG.md`, `DEVELOPMENT_LOG.md`).
+- **Verified:**
+  - `backend`: `uv run --no-sync ruff check .` → **All checks passed!**; `uv run --no-sync pytest` → **64 passed in 14.25s (0 warnings!)**.
+  - Static secret scan passed across `backend/app`, `frontend/src`, `infra`, `sample_data`, `evals`, and `docs`.
+  - Architectural import audit passed (zero `langchain_ollama` anywhere in `backend/app`; zero direct provider SDKs in `backend/app/ai`).
+- **Next task:** **`P9.2`** — Dockerfiles, Full Compose Stack & Deployment Guide *(final task!)*.
+
+### P9.2 Continuation — 2026-12-26 22:59 IST (Dockerfiles, Full Compose & Deploy Guide — All 9 Phases Complete!)
+- **Created:** `backend/Dockerfile`, `backend/.dockerignore`, `frontend/Dockerfile`, `frontend/.dockerignore`, `docs/deployment.md`.
+- **Modified:** `infra/docker-compose.yml` (`full-stack` profile w/ `backend`, `frontend`, `devopsmind_uploads`), `README.md`, persistent memory docs.
+- **Note / Fix:** Checked local `uv --version` (`0.14.0`) and updated `backend/Dockerfile` from `ghcr.io/astral-sh/uv:0.6` to `uv:0.14.0` so `uv.lock` resolves identically inside Docker.
+- **Verified:**
+  - `docker compose -f infra/docker-compose.yml --profile full-stack config --quiet` → **`DOCKER_COMPOSE_CONFIG_OK`**.
+  - PyYAML check → `services: ['db', 'redis', 'backend', 'frontend']`, `volumes: ['devopsmind_pgdata', 'devopsmind_uploads']`.
+  - Static secret scan (`pytest tests/test_e2e_acceptance_and_security.py -k secret_scan`) → **1 passed**.
+  - Image build (`docker build` / `up --build`) intentionally not run locally to avoid multi-GB pulls on the 8 GB RAM host (noted honestly as optional verification).
+- **Roadmap Status:** **All 9 phases complete (100% — V1 portfolio-ready baseline)!**

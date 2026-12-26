@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID
 
 from langchain_core.messages import HumanMessage, SystemMessage
+from langgraph.types import interrupt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -28,6 +29,7 @@ from app.embeddings.retrieval import format_untrusted_rag_context, hybrid_search
 from app.embeddings.service import EmbeddingService
 from app.llm import AllProvidersExhaustedError, ProviderManager
 from app.models.core import (
+    ApprovalRequest,
     Finding,
     Incident,
     IncidentEvent,
@@ -36,6 +38,10 @@ from app.models.core import (
     Project,
     Report,
     WorkflowRun,
+)
+from app.services.similar_incidents import (
+    find_similar_incidents,
+    format_untrusted_similar_incidents,
 )
 
 _PROMPT_GUARD = (
@@ -51,6 +57,9 @@ _WRITE_ACTION_RE = re.compile(
 )
 
 
+ApprovedActionHandler = Any
+
+
 @dataclass
 class InvestigationRuntime:
     """Server-side runtime dependencies injected into graph nodes."""
@@ -62,6 +71,7 @@ class InvestigationRuntime:
     http_get: HttpGetter | None = None
     dns_resolver: DNSResolver | None = None
     token_resolver: TokenResolver | None = None
+    approved_action_handler: ApprovedActionHandler | None = None
 
 
 def _safe_invoke_role(
@@ -302,9 +312,43 @@ def build_nodes(runtime: InvestigationRuntime) -> dict[str, Any]:
             }
             for item in result.results
         ]
+
+        similar_list: list[dict[str, Any]] = []
+        similar_context = "No resolved similar incidents were found in this project."
+        incident = runtime.db.get(Incident, UUID(state["incident_id"]))
+        if incident is not None:
+            extra_terms = [
+                str(sig.get("error_class"))
+                for sig in (summary.get("error_signatures") or [])[:4]
+                if sig.get("error_class")
+            ]
+            sim_res = find_similar_incidents(
+                db=runtime.db,
+                incident=incident,
+                embedding_service=runtime.embedding_service,
+                extra_query_terms=extra_terms,
+                top_k=3,
+            )
+            similar_context = format_untrusted_similar_incidents(sim_res)
+            for match in sim_res.matches:
+                similar_list.append(
+                    {
+                        "source": match.source,
+                        "citation_label": match.citation_label,
+                        "title": match.title,
+                        "service": match.service,
+                        "score": match.score,
+                        "status": match.status,
+                    }
+                )
+                if match.citation_label not in citations:
+                    citations.append(match.citation_label)
+
         return {
             "rag_context": format_untrusted_rag_context(result.results),
             "retrieved_chunks": chunks,
+            "similar_incidents": similar_list,
+            "similar_incidents_context": similar_context,
             "citations": citations,
         }
 
@@ -340,6 +384,7 @@ def build_nodes(runtime: InvestigationRuntime) -> dict[str, Any]:
             f"Incident: {state['title']} ({state['service']}/{state['environment']})\n"
             f"Log Summary: {json.dumps(summary)[:1800]}\n"
             f"RAG Context:\n{state.get('rag_context', '')[:2000]}\n"
+            f"Similar Past Incidents:\n{state.get('similar_incidents_context', 'none')[:1200]}\n"
             f"Repo Findings: {(state.get('repo_findings') or 'none')[:800]}\n"
             f"Health Findings: {(state.get('health_findings') or 'none')[:600]}"
         )
@@ -425,17 +470,54 @@ def build_nodes(runtime: InvestigationRuntime) -> dict[str, Any]:
                 "Gather logs and runbooks before concluding."
             )
 
+        proposed_action = state.get("proposed_action")
         joined_steps = " ".join(state.get("recommended_steps") or [])
-        approval_required = bool(_WRITE_ACTION_RE.search(joined_steps))
-        approval_request = (
-            {
-                "action_type": "remediation_review",
-                "summary": "Recommended steps mention a potential write/change operation.",
+        approval_required = bool(proposed_action) or bool(_WRITE_ACTION_RE.search(joined_steps))
+
+        if approval_required:
+            if isinstance(proposed_action, dict) and proposed_action.get("action_type"):
+                action_type = redact_secrets(str(proposed_action["action_type"]))[:120]
+                action_payload: dict[str, Any] = {
+                    "action_type": action_type,
+                    "target": redact_secrets(
+                        str(proposed_action.get("target") or state["service"])
+                    )[:200],
+                    "description": redact_secrets(
+                        str(
+                            proposed_action.get("description")
+                            or "User/workflow proposed remediation action requiring approval."
+                        )
+                    )[:1000],
+                    "workflow_run_id": state["workflow_run_id"],
+                    "graph_thread_id": state["graph_thread_id"],
+                    "requires_explicit_approval": True,
+                }
+                summary = action_payload["description"]
+            else:
+                action_type = "remediation_review"
+                action_payload = {
+                    "action_type": action_type,
+                    "target": state["service"],
+                    "description": (
+                        "Recommended steps mention a potential write/change operation."
+                    ),
+                    "recommended_steps": [
+                        redact_secrets(s)[:300] for s in (state.get("recommended_steps") or [])[:5]
+                    ],
+                    "workflow_run_id": state["workflow_run_id"],
+                    "graph_thread_id": state["graph_thread_id"],
+                    "requires_explicit_approval": True,
+                }
+                summary = action_payload["description"]
+
+            approval_request: dict[str, Any] | None = {
+                "action_type": action_type,
+                "summary": summary,
+                "action_payload": action_payload,
                 "requires_explicit_approval": True,
             }
-            if approval_required
-            else None
-        )
+        else:
+            approval_request = None
 
         return {
             "confidence_label": confidence_label,
@@ -445,12 +527,140 @@ def build_nodes(runtime: InvestigationRuntime) -> dict[str, Any]:
             "approval_request": approval_request,
         }
 
+    def create_approval_request(state: InvestigationState) -> dict[str, Any]:
+        """Persist a pending ApprovalRequest idempotently before pausing on interrupt()."""
+        inc_id = UUID(state["incident_id"])
+        run_id = UUID(state["workflow_run_id"])
+        req = state.get("approval_request") or {}
+        action_type = str(req.get("action_type") or "remediation_review")[:120]
+        action_payload = dict(req.get("action_payload") or {})
+        action_payload.setdefault("workflow_run_id", state["workflow_run_id"])
+        action_payload.setdefault("graph_thread_id", state["graph_thread_id"])
+
+        existing = None
+        for row in runtime.db.scalars(
+            select(ApprovalRequest)
+            .where(ApprovalRequest.incident_id == inc_id)
+            .order_by(ApprovalRequest.requested_at.desc())
+        ).all():
+            if (row.action_payload or {}).get("workflow_run_id") == state["workflow_run_id"]:
+                existing = row
+                break
+
+        if existing is None:
+            existing = ApprovalRequest(
+                incident_id=inc_id,
+                action_type=action_type,
+                action_payload=action_payload,
+                status="pending",
+            )
+            runtime.db.add(existing)
+            run = runtime.db.get(WorkflowRun, run_id)
+            if run is not None:
+                run.status = "approval_required"
+            incident = runtime.db.get(Incident, inc_id)
+            if incident is not None and incident.status in {"open", "investigating"}:
+                incident.status = "approval_required"
+            runtime.db.add(
+                IncidentEvent(
+                    incident_id=inc_id,
+                    event_type="approval.requested",
+                    message=(
+                        f"Human approval required for '{action_type}' "
+                        f"before any write/change action."
+                    )[:500],
+                    payload_json={
+                        "workflow_run_id": state["workflow_run_id"],
+                        "action_type": action_type,
+                    },
+                )
+            )
+            runtime.db.commit()
+            runtime.db.refresh(existing)
+
+        return {
+            "approval_request_id": str(existing.id),
+            "status": "approval_required",
+        }
+
+    def human_approval_gate(state: InvestigationState) -> dict[str, Any]:
+        """Pause graph execution via LangGraph interrupt() until a human decides.
+
+        CRITICAL SAFETY INVARIANT: No write/remediation action executes without an explicit
+        ``decision == "approved"`` resume payload matching the persisted ApprovalRequest.
+        """
+        req = state.get("approval_request") or {}
+        resume_payload = interrupt(
+            {
+                "approval_request_id": state.get("approval_request_id"),
+                "action_type": req.get("action_type", "remediation_review"),
+                "summary": req.get("summary", "Approval required before remediation."),
+                "action_payload": req.get("action_payload", {}),
+            }
+        )
+        decision = (
+            str(resume_payload.get("decision", "")).strip().lower()
+            if isinstance(resume_payload, dict)
+            else ""
+        )
+        if decision not in {"approved", "rejected"}:
+            raise ValueError(
+                f"Invalid approval resume decision '{decision}'. Expected 'approved' or 'rejected'."
+            )
+
+        note = (
+            redact_secrets(str(resume_payload.get("note") or ""))[:500]
+            if isinstance(resume_payload, dict)
+            else None
+        ) or None
+
+        approval_id_str = state.get("approval_request_id")
+        verified_payload: dict[str, Any] = dict(req.get("action_payload") or {})
+        if not approval_id_str:
+            raise PermissionError("Missing approval_request_id; cannot resume safely.")
+        db_approval = runtime.db.get(ApprovalRequest, UUID(approval_id_str))
+        if db_approval is None:
+            raise PermissionError("Persisted ApprovalRequest not found; cannot resume.")
+        if db_approval.status != decision:
+            raise PermissionError(
+                "Resume decision does not match persisted ApprovalRequest status."
+            )
+        verified_payload = dict(db_approval.action_payload or verified_payload)
+
+        if decision == "approved":
+            if runtime.approved_action_handler is not None:
+                handler_out = runtime.approved_action_handler(verified_payload)
+                exec_note = redact_secrets(
+                    f"Approved action executed via gated handler: {handler_out}"
+                )[:500]
+            else:
+                exec_note = (
+                    "Human approved proposed action; no automatic write executed "
+                    "(DevOpsMind read-only safety mode)."
+                )
+        else:
+            exec_note = "Human rejected proposed action; action was blocked and NOT executed."
+
+        return {
+            "approval_decision": decision,  # type: ignore[typeddict-item]
+            "approval_note": note,
+            "approval_execution_note": exec_note,
+            "status": "running",
+        }
+
     def generate_and_persist_report(state: InvestigationState) -> dict[str, Any]:
         tools = {t.name: t for t in build_core_tools(_tool_ctx(runtime, state))}
         mode_note = (
             f"Execution mode: {state.get('llm_mode', 'deterministic_fallback')}. "
             f"{state.get('evidence_validation_note', '')}"
         )
+        if state.get("approval_decision"):
+            mode_note += (
+                f" Human approval decision: {state['approval_decision']}. "
+                f"{state.get('approval_execution_note') or ''}"
+            )
+            if state.get("approval_note"):
+                mode_note += f" Reviewer note: {state['approval_note']}"
         report_md = tools["generate_incident_report"].invoke(
             {
                 "title": state["title"],
@@ -482,9 +692,7 @@ def build_nodes(runtime: InvestigationRuntime) -> dict[str, Any]:
             )
         runtime.db.add(Report(incident_id=inc_id, report_markdown=report_md))
 
-        terminal_status = (
-            "approval_required" if state.get("approval_required") else "completed"
-        )
+        terminal_status = "completed"
         run = runtime.db.get(WorkflowRun, run_id)
         if run is not None:
             run.status = terminal_status
@@ -493,10 +701,12 @@ def build_nodes(runtime: InvestigationRuntime) -> dict[str, Any]:
                 run.error_summary = redact_secrets(" | ".join(state["errors"]))[:1000]
 
         incident = runtime.db.get(Incident, inc_id)
-        if incident is not None and incident.status in {"open", "investigating"}:
-            incident.status = (
-                "approval_required" if state.get("approval_required") else "investigating"
-            )
+        if incident is not None and incident.status in {
+            "open",
+            "investigating",
+            "approval_required",
+        }:
+            incident.status = "investigating"
 
         _record_event(
             runtime.db,
@@ -513,6 +723,7 @@ def build_nodes(runtime: InvestigationRuntime) -> dict[str, Any]:
                 "confidence_label": state.get("confidence_label"),
                 "citations": len(state.get("citations") or []),
                 "llm_mode": state.get("llm_mode"),
+                "approval_decision": state.get("approval_decision"),
                 "status": terminal_status,
             },
         )
@@ -526,5 +737,7 @@ def build_nodes(runtime: InvestigationRuntime) -> dict[str, Any]:
         "inspect_external": inspect_external,
         "synthesize_hypotheses": synthesize_hypotheses,
         "validate_evidence": validate_evidence,
+        "create_approval_request": create_approval_request,
+        "human_approval_gate": human_approval_gate,
         "generate_and_persist_report": generate_and_persist_report,
     }

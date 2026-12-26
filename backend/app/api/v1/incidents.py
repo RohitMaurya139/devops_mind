@@ -9,10 +9,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.v1.knowledge import get_embedding_service
 from app.api.v1.projects import get_owned_project
 from app.core.logging import redact_secrets
 from app.core.security import get_current_user
 from app.db.session import get_db
+from app.embeddings import EmbeddingService
 from app.models.core import AuditEvent, EvidenceItem, Incident, IncidentEvent, Project, User
 from app.schemas.evidence import EvidenceItemResponse
 from app.schemas.incident import (
@@ -23,7 +25,10 @@ from app.schemas.incident import (
     IncidentSeverity,
     IncidentStatus,
     IncidentUpdate,
+    SimilarIncidentMatchResponse,
+    SimilarIncidentsResponse,
 )
+from app.services.similar_incidents import find_similar_incidents
 
 router = APIRouter(prefix="/incidents", tags=["incidents"])
 
@@ -237,3 +242,53 @@ def list_incident_evidence(
         query = query.where(EvidenceItem.source_type == source_type.strip())
     items = db.scalars(query.order_by(EvidenceItem.created_at.asc())).all()
     return [EvidenceItemResponse.model_validate(item) for item in items]
+
+
+@router.get("/{incident_id}/similar", response_model=SimilarIncidentsResponse)
+def list_similar_incidents(
+    incident_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    embedding_service: Annotated[EmbeddingService, Depends(get_embedding_service)],
+    limit: Annotated[int, Query(ge=1, le=20)] = 5,
+) -> SimilarIncidentsResponse:
+    """Return resolved similar incidents and archived post-mortem docs in the same project."""
+    incident = get_owned_incident(db, incident_id, current_user.id)
+    evidence_terms = [
+        row.source_reference
+        for row in db.scalars(
+            select(EvidenceItem)
+            .where(EvidenceItem.incident_id == incident.id)
+            .limit(6)
+        ).all()
+    ]
+    res = find_similar_incidents(
+        db=db,
+        incident=incident,
+        embedding_service=embedding_service,
+        extra_query_terms=evidence_terms,
+        top_k=limit,
+    )
+    return SimilarIncidentsResponse(
+        incident_id=res.incident_id,
+        project_id=res.project_id,
+        retrieval_mode=res.retrieval_mode,
+        matches=[
+            SimilarIncidentMatchResponse(
+                source=m.source,
+                citation_label=m.citation_label,
+                title=m.title,
+                service=m.service,
+                environment=m.environment,
+                status=m.status,
+                score=m.score,
+                matched_terms=m.matched_terms,
+                excerpt=m.excerpt,
+                incident_id=m.incident_id,
+                document_id=m.document_id,
+                created_at=m.created_at,
+            )
+            for m in res.matches
+        ],
+        note=res.note,
+    )

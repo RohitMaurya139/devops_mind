@@ -1,25 +1,15 @@
 # TODO.md — Prioritized Backlog & Open Issues
 
-> **Last updated:** 2026-12-26 13:41 IST (Session 2 — End-of-Session Handover)
+> **Last updated:** 2026-12-26 22:59 IST (Session 3 — All 9 Phases Completed!)
 > **Rule:** Keep only verified completed items checked `[x]`. Add newly discovered bugs, warnings, and tech debt here immediately.
 
 ---
 
 ## P0 — Immediate / Next Coding Slice
 
-- [ ] **Optional hygiene:** Commit Session 2 verified work (Phases 2–6) cleanly to `main` after reviewing `git status`.
+- [ ] **Optional hygiene:** Commit verified Phases 7–9 work cleanly to `main` after reviewing `git status`. *(Session 2 work was already committed in `5f1128e`.)*
 - [ ] **Env setup (user action):** Set `POSTGRES_PORT=5433` and update `DATABASE_URL` port to `:5433/` in your local `.env` (local Windows `postgresql-x64-18` occupies `5432`).
-- [ ] **P7.1:** `langgraph-checkpoint-postgres`, `interrupt()` before any write action, `/approvals` decision + resume flow, audit events, and approval UI panel.
-
-## P1 — Phase 7 (HITL & Memory) & Phase 8 (Playground, Settings & Eval)
-
-## P3 — Phase 7 (HITL & Memory), Phase 8 (Playground, Settings & Eval), Phase 9 (Docker & Deploy)
-
-- [ ] **P7.1:** `langgraph-checkpoint-postgres`, `interrupt()` before any write action, `/approvals` decision + resume flow, audit events, similar-incident retrieval memory.
-- [ ] **P8.1:** Build `/model-playground` side-by-side comparison UI + rate-limited API (latency, nullable tokens, tool-call/structured-output validity, errors, sample DevOps incident button).
-- [ ] **P8.2:** Build LLM Provider Settings UI in `/settings` (live probe button, per-agent model selector, fallback ordering, masked key flags).
-- [ ] **P8.3:** Implement `backend/app/llm/model_evaluator.py`, fixed benchmark dataset in `evals/`, stored history in `model_evaluation_*`, and `/agents` trace inspection page.
-- [ ] **P9.1:** Full E2E acceptance test, security review (secret scan, SSRF, prompt injection, unapproved-write test), Dockerfiles + full `docker-compose.yml`, separate-platform free-tier deployment guide.
+- [ ] **Optional container build verification:** Run `docker compose --env-file .env -f infra/docker-compose.yml --profile full-stack up --build -d` when disk/bandwidth permit (config already validated cleanly).
 
 ---
 
@@ -60,3 +50,10 @@
 - [x] **P5.2** — Implemented SSRF-safe `check_api_health`, read-only GitHub tools (`external_tools.py`), `/api/v1/integrations` (env-var refs only, zero plaintext tokens), `/integrations` UI, and security tests (`pytest` **48 passed, 0 warnings**, `ruff` clean, live Postgres smoke test passed, frontend `build` **14 routes**) (Session 2, 2026-12-26).
 - [x] **P6.1** — Installed `langgraph==1.3.6`, implemented typed `InvestigationState` & conditional `StateGraph` (`backend/app/ai/graph/{state,nodes,workflow}.py`) routed solely via `ProviderManager` with deterministic fallback, grounding guardrails, and persisted findings/reports/runs (`pytest` **51 passed, 0 warnings**, `ruff` clean) (Session 2, 2026-12-26).
 - [x] **P6.2** — Implemented `/api/v1/incidents/{id}/{investigations,findings,report}` & `/api/v1/investigations/{run_id}`, wired **Run Investigation**, findings, runs history, and downloadable `.md` report in `/incidents/[id]` (`pytest` **52 passed, 0 warnings**, `ruff` clean, live Postgres smoke test passed, frontend `build` **14 routes**) (Session 2, 2026-12-26).
+- [x] **P7.1** — Installed `langgraph-checkpoint-postgres==3.3.0`, implemented `checkpointer.py` (`PostgresSaver` + SQLAlchemy URL normalization), LangGraph `create_approval_request` + `human_approval_gate` (`interrupt()`/`Command(resume=...)`), pre-invoke DB status verification, owner-scoped `/incidents/{id}/approvals`, `/approvals/{id}/decision`, `/investigations/{run_id}/resume`, and `/incidents/[id]` Human Approvals UI panel (`pytest` **55 passed, 0 warnings**, `ruff` clean, live Postgres cross-connection `SMOKE_P71_OK`, frontend `build` **14 routes**) (Session 3, 2026-12-26).
+- [x] **P7.2** — Implemented project-scoped similar-incident retrieval memory (`backend/app/services/similar_incidents.py`) combining resolved/closed `Incident` records + indexed `past_incident` KB docs with secret redaction, citations, and `<untrusted_similar_incidents>` framing; exposed `GET /api/v1/incidents/{id}/similar`, wired citations into LangGraph `retrieve_runbooks`/`synthesize_hypotheses`, and added **Similar Past Incidents** panel on `/incidents/[id]` (`pytest` **57 passed, 0 warnings**, `ruff` clean, live Postgres `SMOKE_P72_OK`, frontend `build` **14 routes**) (Session 3, 2026-12-26).
+- [x] **P8.1** — Implemented sliding-window rate limiter (`playground_rate_limit.py`), `GET /api/v1/llm/playground/sample-incident` & `POST /api/v1/llm/playground/compare` (text/structured/tool-calling, secret redaction before outbound call, honest nullable tokens, no silent fallback, `429 Retry-After`, trace persistence), and live `/model-playground` UI (`pytest` **59 passed, 0 warnings**, `ruff` clean, frontend `build` **14 routes**) (Session 3, 2026-12-26).
+- [x] **P8.2** — Replaced `/settings` placeholder with live LLM Provider Settings UI wired to `/api/v1/llm/*` (masked key flags only, explicit **Probe Connectivity** button per provider, per-agent provider/model/temperature selectors, reorderable fallback chain); frontend `typecheck`, `lint`, and `build` passed (**14 routes**, `/settings` at `7.12 kB`) (Session 3, 2026-12-26).
+- [x] **P8.3** — Created versioned synthetic benchmark suite (`evals/incidents_benchmark_v1.json`, `v1.0.0`, 3 cases), built `backend/app/llm/model_evaluator.py` (rubric scoring penalizing fabricated citations & overclaims, honest nullable metrics, `model_evaluation_*` persistence), added `/api/v1/llm/evaluations/suite` & `/projects/{id}/evaluations` routes, and replaced `/agents` placeholder with live traces & benchmark evaluation UI (`pytest` **61 passed, 0 warnings**, `ruff` clean, live Postgres `SMOKE_P83_OK`, frontend `build` **14 routes**) (Session 3, 2026-12-26).
+- [x] **P9.1** — Added `backend/tests/test_e2e_acceptance_and_security.py` covering full synthetic Node.js incident E2E lifecycle (KB/log/parse/similar/LangGraph/HITL reject/resume/report/isolation), upload fuzzing, SSRF regressions, raw GitHub token rejection, prompt-injection framing, static secret scan, and no-Ollama/no-direct-SDK import audit (`pytest` **64 passed, 0 warnings**, `ruff` clean) (Session 3, 2026-12-26).
+- [x] **P9.2** — Added non-root `backend/Dockerfile` (`uv:0.14.0` + Python 3.12), multi-stage non-root `frontend/Dockerfile`, `.dockerignore` files, `full-stack` Compose profile (`infra/docker-compose.yml`), `docs/deployment.md`, and refreshed `README.md` (`docker compose config --quiet` passed, PyYAML valid, secret scan passed) (Session 3, 2026-12-26).

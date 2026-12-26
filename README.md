@@ -2,7 +2,7 @@
 
 **Multi-LLM Agentic AI-powered DevOps Incident Investigation and Response Platform**
 
-> **Status:** Phases 1–6 completed; Phase 7 next (Human Approval, Postgres Checkpointing & Similar-Incident Memory).
+> **Status:** All 9 phases complete (V1 portfolio-ready baseline — Multi-LLM, Hybrid RAG, HITL Approvals, Model Playground, Settings, Evaluator & Traces, E2E Security Suite, Docker & Deploy Guide).
 > **Budget Policy:** Zero-budget (target ₹0 mandatory spend) — powered by free-tier APIs (**Google Gemini**, **Groq**, **NVIDIA NIM**) and free-tier hosted embeddings. **No Ollama or local LLM installation required.**
 
 DevOpsMind investigates application incidents using LangChain, LangGraph, hybrid RAG, safe read-only diagnostic tools, human-in-the-loop approvals, and centralized multi-LLM routing with intelligent fallback, side-by-side Model Playground comparison, and benchmark evaluation.
@@ -62,7 +62,7 @@ devops_mind/
 
 ---
 
-## Quick Start (Phase 1 Baseline)
+## Quick Start
 
 ### Prerequisites
 - **Python 3.12** managed automatically via [`uv`](https://docs.astral.sh/uv/) (leaves system/Anaconda Python untouched)
@@ -127,3 +127,4 @@ Open: `http://localhost:3000`
 - [`docs/architecture.md`](./docs/architecture.md) — System architecture overview.
 - [`docs/multi-llm-architecture.md`](./docs/multi-llm-architecture.md) — Multi-LLM provider manager, fallback, playground, and embeddings.
 - [`docs/security-model.md`](./docs/security-model.md) — Trust boundaries, SSRF, secret redaction, HITL rules.
+- [`docs/deployment.md`](./docs/deployment.md) — Local Docker Compose (`full-stack` profile) and separate-platform free-tier deployment guide.

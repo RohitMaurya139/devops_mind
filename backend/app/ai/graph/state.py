@@ -46,6 +46,8 @@ class InvestigationState(TypedDict, total=False):
     log_analysis_note: str | None
     rag_context: str
     retrieved_chunks: list[dict[str, Any]]
+    similar_incidents: list[dict[str, Any]]
+    similar_incidents_context: str
     citations: list[str]
     repo_findings: str | None
     health_findings: str | None
@@ -56,8 +58,13 @@ class InvestigationState(TypedDict, total=False):
     confidence_label: ConfidenceLabel
     confidence_score: float | None
     evidence_validation_note: str
+    proposed_action: dict[str, Any] | None
     approval_required: bool
+    approval_request_id: str | None
     approval_request: dict[str, Any] | None
+    approval_decision: Literal["approved", "rejected"] | None
+    approval_note: str | None
+    approval_execution_note: str | None
 
     # Output & execution metadata
     final_report: str

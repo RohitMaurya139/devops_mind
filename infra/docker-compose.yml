@@ -34,5 +34,52 @@ services:
       timeout: 3s
       retries: 5
 
+  backend:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    container_name: devopsmind-backend
+    restart: unless-stopped
+    profiles: ["full-stack"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      SECRET_KEY: ${SECRET_KEY:-dev-only-insecure-change-me}
+      LOCAL_DEV_AUTH_MODE: ${LOCAL_DEV_AUTH_MODE:-true}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-devopsmind}:${POSTGRES_PASSWORD:-devopsmind_local_only}@db:5432/${POSTGRES_DB:-devopsmind}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+      NVIDIA_BASE_URL: ${NVIDIA_BASE_URL:-https://integrate.api.nvidia.com/v1}
+      DEFAULT_LLM_PROVIDER: ${DEFAULT_LLM_PROVIDER:-gemini}
+      LLM_FALLBACK_PROVIDERS: ${LLM_FALLBACK_PROVIDERS:-groq,nvidia}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-gemini}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-gemini-embedding-001}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-768}
+      HEALTH_CHECK_ALLOWLIST: ${HEALTH_CHECK_ALLOWLIST:-}
+      PLAYGROUND_RATE_LIMIT_PER_MIN: ${PLAYGROUND_RATE_LIMIT_PER_MIN:-10}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - devopsmind_uploads:/app/uploads
+
+  frontend:
+    build:
+      context: ../frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+    container_name: devopsmind-frontend
+    restart: unless-stopped
+    profiles: ["full-stack"]
+    depends_on:
+      - backend
+    ports:
+      - "127.0.0.1:3000:3000"
+
 volumes:
   devopsmind_pgdata:
+  devopsmind_uploads:

@@ -1,17 +1,20 @@
 """Mocked API integration tests for LangGraph investigation launch, findings, and report routes."""
 
 from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
+from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401
+from app.api.v1.investigations import get_checkpointer_provider
 from app.api.v1.knowledge import get_embedding_service
 from app.api.v1.llm import get_provider_manager
 from app.core.config import Settings, get_settings
@@ -69,8 +72,15 @@ def test_investigation_api_lifecycle_and_cross_user_isolation(tmp_path: Path) ->
         default_llm_provider="gemini",
         embedding_dimensions=768,
     )
+    saver = InMemorySaver()
+
+    @contextmanager
+    def _mem_checkpointer() -> Generator[InMemorySaver, None, None]:
+        yield saver
+
     app.dependency_overrides[get_db] = _override_db
     app.dependency_overrides[get_settings] = lambda: test_settings
+    app.dependency_overrides[get_checkpointer_provider] = lambda: _mem_checkpointer
     app.dependency_overrides[get_provider_manager] = lambda: ProviderManager(
         test_settings, model_builder=lambda p, m, t, to: _StubLLM(), sleep_fn=lambda _: None
     )

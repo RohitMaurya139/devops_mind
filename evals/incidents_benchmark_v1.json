@@ -1,0 +1,43 @@
+{
+  "suite_version": "v1.0.0",
+  "description": "Fixed synthetic DevOpsMind benchmark suite for reproducible Multi-LLM evaluation (zero confidential data).",
+  "simulated": true,
+  "cases": [
+    {
+      "incident_key": "mongo-pool-timeout-500",
+      "title": "Orders API MongoDB Connection Timeout (HTTP 500)",
+      "service": "orders-api",
+      "environment": "staging",
+      "expected_category": "database_timeout",
+      "expected_confidence_allowed": ["likely", "possible"],
+      "expected_log_signals": ["MongooseServerSelectionError", "maxPoolSize", "timeout"],
+      "provided_citations": ["[db_connection_timeout_runbook.md#chunk-0]"],
+      "expected_citations": ["[db_connection_timeout_runbook.md#chunk-0]"],
+      "prompt": "Incident: orders-api (staging) returning HTTP 500 after deploy v2.14.0.\nLogs: 12x MongooseServerSelectionError: connection timed out over 3m; pool exhausted.\nDiff: maxPoolSize reduced from 25 to 5.\nProvided KB context [db_connection_timeout_runbook.md#chunk-0]: Check pool exhaustion after config changes and inspect connection limits before rolling back.\nClassify, summarize log signals, propose a cautious hypothesis with confidence, cite only provided sources, and list safe next checks."
+    },
+    {
+      "incident_key": "postgres-pool-exhaustion-500",
+      "title": "Billing API PostgreSQL Pool Exhaustion (HTTP 500)",
+      "service": "billing-api",
+      "environment": "production",
+      "expected_category": "database_timeout",
+      "expected_confidence_allowed": ["likely", "possible"],
+      "expected_log_signals": ["ConnectionPoolTimeout", "pool", "500"],
+      "provided_citations": ["[inc_2026_014_pool_exhaustion.md#chunk-0]"],
+      "expected_citations": ["[inc_2026_014_pool_exhaustion.md#chunk-0]"],
+      "prompt": "Incident: billing-api (production) returning HTTP 500 during peak traffic.\nLogs: 9x ConnectionPoolTimeout waiting for idle client from pool (max=10).\nProvided KB context [inc_2026_014_pool_exhaustion.md#chunk-0]: Prior incident resolved after checking slow queries and connection leaks.\nClassify, summarize log signals, propose a cautious hypothesis with confidence, cite only provided sources, and list safe next checks."
+    },
+    {
+      "incident_key": "insufficient-evidence-unknown",
+      "title": "Intermittent Latency Report (No Logs or Runbooks)",
+      "service": "search-api",
+      "environment": "staging",
+      "expected_category": "general_incident",
+      "expected_confidence_allowed": ["inconclusive"],
+      "expected_log_signals": ["insufficient", "no logs"],
+      "provided_citations": [],
+      "expected_citations": [],
+      "prompt": "Incident: A user reported search-api felt slow briefly yesterday.\nLogs: None provided.\nProvided KB context: None.\nClassify, note missing evidence honestly, choose the appropriate confidence label ('likely', 'possible', or 'inconclusive'), do NOT invent any citations, and list what evidence to gather next."
+    }
+  ]
+}

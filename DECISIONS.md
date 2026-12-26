@@ -139,3 +139,15 @@
   - Allow the LangGraph workflow to fall back explicitly to `llm_mode="deterministic_fallback"` when all LLMs are unconfigured/exhausted, and force `confidence_label="inconclusive"` whenever no log or RAG evidence exists.
 - **Rationale:** Blocks LLM tenant spoofing, prevents plaintext secrets from entering Postgres ordinary metadata columns, and honors the non-negotiable honesty invariant (never fabricate LLM runs or root-cause certainty).
 - **Consequences:** Safe end-to-end investigations even without active API keys, with transparent mode/confidence reporting in UI and reports.
+
+
+## ADR-017: LangGraph Postgres Checkpointer, Idempotent Interrupt Prep & Pre-Invoke Decision Verification
+- **Date:** 2026-12-26
+- **Status:** Accepted
+- **Decision:**
+  - Persist LangGraph thread state using `langgraph-checkpoint-postgres` (`PostgresSaver`) via `backend/app/ai/graph/checkpointer.py`, normalizing SQLAlchemy `postgresql+psycopg://` URLs to `postgresql://` and calling `.setup()` idempotently.
+  - Place `ApprovalRequest` creation in a separate `create_approval_request` node **before** `human_approval_gate` (`interrupt()`), guarding idempotently by `workflow_run_id` so LangGraph node re-entry on resume never duplicates DB rows or events.
+  - Keep `ApprovalRequest.action_payload` immutable after creation (reviewer notes are logged in `AuditEvent` and `IncidentEvent`), and verify `db_approval.status == decision` **before** calling `compiled.invoke(Command(resume=...))` so a mismatched/unauthorized attempt never poisons checkpoint resume state or marks a paused run failed.
+  - Default `get_approved_action_handler()` to `None` (read-only safety mode): even after human approval, DevOpsMind executes no automatic write/remediation command.
+- **Rationale:** Guarantees durability across restarts, zero duplicate side effects on `interrupt()` resume, clean rejection of forged/stale resumes, and strict HITL auditability.
+- **Consequences:** All investigation runs requiring approval must supply a checkpointer (`PostgresSaver` in production/dev, `InMemorySaver` in unit tests).
